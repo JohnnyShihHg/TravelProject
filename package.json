@@ -10,7 +10,7 @@
     "postinstall": "nuxt prepare",
     "build:cloudflare": "cross-env NITRO_PRESET=cloudflare_module nuxt build",
     "db:verify": "node scripts/verify-migrations.mjs",
-    "db:migrate": "wrangler d1 migrations apply wuqiong-travel --remote",
+    "db:migrate": "cross-env CLOUDFLARE_ACCOUNT_ID=d533ce3cc36dd35fbf18273d2db0d264 wrangler d1 migrations apply wuqiong-travel --remote",
     "deploy": "npm run build:cloudflare && npm run db:verify && npm run db:migrate && wrangler deploy"
   },
   "dependencies": {

@@ -4,7 +4,7 @@
       "command": "node",
       "args": ["mcp/server.mjs"],
       "env": {
-        "TRAVEL_SITE_URL": "http://localhost:3000"
+        "TRAVEL_SITE_URL": "https://wuqiong-travel.nadia861130.workers.dev"
       }
     }
   }
