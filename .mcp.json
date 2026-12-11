@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "wuqiong-travel": {
+      "command": "node",
+      "args": ["mcp/server.mjs"],
+      "env": {
+        "TRAVEL_SITE_URL": "http://localhost:3000"
+      }
+    }
+  }
+}

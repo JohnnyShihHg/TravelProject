@@ -176,6 +176,33 @@ export const heroImages = sqliteTable('hero_images', {
   sortOrder: integer('sort_order').notNull().default(0)
 })
 
+// 從 PDF 匯入行程的一次作業。後台「匯入 PDF」頁在瀏覽器拆出圖片後建立一筆，
+// 拿到的 code 交給 AI（透過 MCP）去建行程。
+// sourceHash 是 PDF 檔案內容的 SHA-256：同一份 PDF 再匯入一次會找回原本這筆，
+// 不會重複上傳圖片、也不會建出第二個行程。
+export const tripImports = sqliteTable('trip_imports', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  code: text('code').notNull().unique(),
+  sourceName: text('source_name').notNull(),
+  sourceHash: text('source_hash').notNull(),
+  // 行程被刪掉時保留這筆紀錄（set null），之後可以重新匯入
+  tripId: integer('trip_id').references(() => trips.id, { onDelete: 'set null' }),
+  // 誰建立的：補上 Cloudflare Access 後會是登入者 email 或 service token 名稱，本機是 'local'
+  createdBy: text('created_by').notNull().default('local'),
+  // PDF 依閱讀順序拆出的文字段落與圖片（JSON，格式見 shared/pdf/layout.js），
+  // 圖片已換成 mediaId。AI 照這個順序寫每日行程，圖文位置就會跟 PDF 一致。
+  content: text('content'),
+  createdAt: text('created_at').notNull().default(sql`(current_timestamp)`)
+})
+
+// 這次匯入拆出來的圖片，page 讓 AI 能對照 PDF 第幾頁的內文決定圖片用途
+export const tripImportMedia = sqliteTable('trip_import_media', {
+  importId: integer('import_id').notNull().references(() => tripImports.id, { onDelete: 'cascade' }),
+  mediaId: integer('media_id').notNull().references(() => media.id, { onDelete: 'cascade' }),
+  page: integer('page'),
+  sortOrder: integer('sort_order').notNull().default(0)
+})
+
 export const contactSubmissions = sqliteTable('contact_submissions', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull(),

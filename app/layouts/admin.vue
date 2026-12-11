@@ -33,6 +33,7 @@ const navGroups: NavGroup[] = [
     title: '內容',
     items: [
       { label: '行程', to: '/admin/trips', icon: 'i-lucide-route', match: p => p.startsWith('/admin/trips') },
+      { label: '匯入 PDF', to: '/admin/imports', icon: 'i-lucide-file-up', match: p => p.startsWith('/admin/imports') },
       { label: '景點', to: '/admin/spots', icon: 'i-lucide-map-pin', match: p => p.startsWith('/admin/spots') },
       { label: '目的地', to: '/admin/destinations', icon: 'i-lucide-globe', match: p => p.startsWith('/admin/destinations') },
       { label: '主題標籤', to: '/admin/tags', icon: 'i-lucide-tag', match: p => p.startsWith('/admin/tags') }

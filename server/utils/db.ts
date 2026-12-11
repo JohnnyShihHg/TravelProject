@@ -389,6 +389,26 @@ export function ensureSchema() {
 
     CREATE INDEX IF NOT EXISTS hero_images_page_idx ON hero_images(page, sort_order);
 
+    CREATE TABLE IF NOT EXISTS trip_imports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      source_name TEXT NOT NULL,
+      source_hash TEXT NOT NULL,
+      trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL,
+      created_by TEXT NOT NULL DEFAULT 'local',
+      content TEXT,
+      created_at TEXT NOT NULL DEFAULT (current_timestamp)
+    );
+
+    CREATE INDEX IF NOT EXISTS trip_imports_source_hash_idx ON trip_imports(source_hash);
+
+    CREATE TABLE IF NOT EXISTS trip_import_media (
+      import_id INTEGER NOT NULL REFERENCES trip_imports(id) ON DELETE CASCADE,
+      media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+      page INTEGER,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS contact_submissions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,

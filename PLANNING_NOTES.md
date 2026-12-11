@@ -5,6 +5,7 @@
 
 ## 📝 待辦（2026-08-12 現況）
 - [ ] **`/admin` 還是完全沒有登入驗證**：講了好幾次的 Cloudflare Access（Zero Trust）一直沒做，測試站目前任何人知道網址都能進後台改資料。等客戶決定要正式使用前一定要補（`IMPLEMENTATION_TASKS.md` TASK D4）
+- [ ] **AI 匯入行程（PDF → 行程草稿）上正式站前**：匯入 API、後台「匯入 PDF」頁、本機 MCP（`mcp/`）已在本機完成。上正式站前必須先補 Cloudflare Access，並給 AI 發 Service Token，只開放 `mcp/README.md` 列的路徑。之後再把 MCP 搬成 Cloudflare 上的遠端 MCP（OAuth），網頁版 AI 才能用
 - [ ] **自訂網域**：目前測試站是 `wuqiong-travel.nadia861130.workers.dev` 免費子網域，正式上線需要客戶提供他自己的網域（要先加進他的 Cloudflare 帳號）
 - [ ] **Telegram 通知沒真的串接**：聯絡表單送出後目前只是存 D1、沒有真的發 Telegram 訊息通知（`server/api/contact.post.ts` 裡有寫好串接邏輯，只是沒設定 `telegramBotToken`/`telegramChatId`）
 - [ ] **行程瀏覽紀錄功能**：使用者提過想記錄訪客看過哪些行程，細節還沒 grill 過，詳見下方「待確認」章節

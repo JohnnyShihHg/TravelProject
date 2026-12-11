@@ -142,6 +142,12 @@ check('副標內容已搬進 title', one('SELECT title FROM hero_content').title
 check('hero_content 仍有唯一那一列（0008 後）', one('SELECT COUNT(*) c FROM hero_content').c, 1)
 check('og_media_id 在 DROP COLUMN 後還在', cols('hero_content').includes('og_media_id'), true)
 
+console.log('\nPDF 匯入（0009）：')
+check('trip_imports 已建立', cols('trip_imports'), ['id', 'code', 'source_name', 'source_hash', 'trip_id', 'created_by', 'content', 'created_at'])
+check('trip_import_media 已建立', cols('trip_import_media'), ['import_id', 'media_id', 'page', 'sort_order'])
+// 純新增資料表，既有資料不該有任何變化
+check('trip_images 沒變（0009 後）', one('SELECT COUNT(*) c FROM trip_images').c, 24)
+
 console.log('\n完整性：')
 check('foreign_key_check 無違規', db.pragma('foreign_key_check').length, 0)
 

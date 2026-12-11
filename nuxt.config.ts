@@ -60,6 +60,8 @@ export default defineNuxtConfig({
         'img-src': ['\'self\'', 'data:', 'blob:', 'https:'],
         'font-src': ['\'self\'', 'data:'],
         'connect-src': ['\'self\''],
+        // 後台「匯入 PDF」用 pdf.js 拆圖，它的解析是跑在同網域的 Web Worker 裡
+        'worker-src': ['\'self\'', 'blob:'],
         'object-src': ['\'none\''],
         'base-uri': ['\'self\''],
         'form-action': ['\'self\''],
