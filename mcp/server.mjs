@@ -64,7 +64,12 @@ const INSTRUCTIONS = `
    頁首頁尾（旅行社名稱、業務聯絡資訊、頁碼）已自動濾掉，列在 removedLines。
 2. 呼叫 list_places 取得網站現有的地點、景點、主題標籤。
 3. 依內容組出 import_trip 的資料。先用 dryRun: true 檢查，依 errors 修正後再正式送出。
-4. 回報給使用者：後台編輯與預覽連結、新建了哪些地點與景點、warnings。
+4. 行程建好後呼叫 cleanup_import（帶同一個匯入代碼），刪掉這次上傳但沒用到的圖片，避免圖片庫堆滿用不到的整頁圖。
+5. 回報給使用者：後台編輯與預覽連結、新建了哪些地點與景點、清掉幾張沒用到的圖片、warnings。
+
+如果 PDF 是整頁圖片、幾乎沒有文字（例如投影片轉成的 PDF）：
+- 能讀到 PDF 檔本身就直接看頁面內容判斷文字，不要只因為沒有文字段落就放棄。
+- 整頁投影片圖上已經印了文字，不要整張插進內文或當封面；需要照片時，把投影片裡的實景照片裁出來，用 upload_image（帶 importCode 與 page）上傳後再使用。
 
 內容規則：
 - 業務姓名、電話、頁碼、旅行社名稱不要放進行程內文。
@@ -77,6 +82,7 @@ const INSTRUCTIONS = `
 
 地點與景點：
 - 行程所在的國家與城市，網站沒有就放進 newDestinations 建立（slug 用英文，例如 vietnam、danang；城市的 parent 指向國家）。trip.destinationIds 第一個放主要城市。
+  destinationIds 只放城市，不要同時放城市所屬的國家（麵包屑會自動帶出國家）；只有行程沒有對應的城市時才放國家。
 - 從每日行程判斷主要景點（有獨立介紹段落的才算，餐廳、飯店、購物中心不算），網站沒有就放進 newSpots：
   description 用 PDF 的介紹文字改寫成 2～4 句；PDF 裡有這個景點的照片才填 coverMediaId，沒有就不要填，也不要拿不相干的圖充數。
   已存在的景點也可以放進 newSpots（同名或同 slug 會自動沿用），用來補上照片。
@@ -203,6 +209,23 @@ server.registerTool('ingest_pdf', {
   const result = await loadImport(code)
   if (failed.length) result.uploadFailedPages = failed
   return json(result)
+})
+
+server.registerTool('cleanup_import', {
+  title: '清除匯入時沒用到的圖片',
+  description: '行程建立後呼叫：刪掉這個匯入代碼上傳、但網站上沒有任何地方使用的圖片（行程內文、封面、相簿、景點、地點、首頁圖都算使用中）。行程還沒建立時會被拒絕。可先用 dryRun: true 看會刪哪些。',
+  inputSchema: {
+    importCode: z.string().describe('匯入代碼，格式 PDF-XXXXXX'),
+    dryRun: z.boolean().optional().describe('true 只列出會刪除的圖片，不實際刪除')
+  }
+}, async ({ importCode, dryRun }) => {
+  const r = await api(`/api/admin/imports/${encodeURIComponent(importCode.trim().toUpperCase())}/cleanup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ dryRun: !!dryRun })
+  })
+  if (!r.ok) return fail(r.body?.statusMessage || `清理失敗（${r.status}）`)
+  return json({ ...r.body, removed: r.body.removed.map(m => ({ ...m, url: abs(m.url) })) })
 })
 
 server.registerTool('upload_image', {
@@ -345,7 +368,7 @@ server.registerTool('import_trip', {
     ...r.body,
     editUrl: abs(r.body.editUrl),
     previewUrl: abs(r.body.previewUrl),
-    note: '行程已建立為草稿，請使用者到後台檢查後自行發布；新建的地點與景點已公開，請提醒使用者確認介紹文字'
+    note: '行程已建立為草稿，請使用者到後台檢查後自行發布；新建的地點與景點已公開，請提醒使用者確認介紹文字。接著呼叫 cleanup_import 清掉沒用到的圖片'
   })
 })
 

@@ -26,8 +26,9 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 | `list_places` | 網站現有的地點、景點、主題標籤 |
 | `upload_image` | 上傳單張本機圖片 |
 | `import_trip` | 一次建立行程（可同時新建地點、景點），先 `dryRun: true` 檢查再正式送出 |
+| `cleanup_import` | 行程建好後，刪掉這次匯入上傳、但網站上沒有任何地方用到的圖片（例如純圖片 PDF 的整頁投影片） |
 
-刻意沒有發布、刪除、修改既有行程的工具。內容規則（業務聯絡資訊不放進內文、圖文照 PDF 順序、景點怎麼判斷）寫在 `server.mjs` 的 `INSTRUCTIONS`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
+刻意沒有發布、修改既有行程的工具；唯一的刪除是 `cleanup_import`，只刪這次匯入上傳、而且沒在使用中的圖片，行程還沒建立時會拒絕執行。內容規則（業務聯絡資訊不放進內文、圖文照 PDF 順序、景點怎麼判斷）寫在 `server.mjs` 的 `INSTRUCTIONS`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
 
 ## 安裝
 
@@ -67,7 +68,7 @@ cd mcp && npm install
 除了 `ingest_pdf`（它要讀使用者電腦上的檔案，只能在本機跑），工具定義可以原封不動搬過去，只換 transport（stdio → Streamable HTTP），驗證改用 Cloudflare Access 的 OAuth，網頁版 AI（claude.ai、ChatGPT）也能連。Service Token 在 Access 上只開放這些路徑：
 
 - `GET /api/admin/destinations`、`/api/admin/spots`、`/api/admin/tags`
-- `GET /api/admin/imports/*`、`POST /api/admin/imports`、`POST /api/admin/imports/*/media`、`PUT /api/admin/imports/*/content`
+- `GET /api/admin/imports/*`、`POST /api/admin/imports`、`POST /api/admin/imports/*/media`、`PUT /api/admin/imports/*/content`、`POST /api/admin/imports/*/cleanup`
 - `POST /api/admin/media`
 - 匯入時會新建地點與景點，但這是在 `POST /api/admin/trips/import` 裡做的，不需要開放地點、景點的後台 API
 - `POST /api/admin/trips/import`

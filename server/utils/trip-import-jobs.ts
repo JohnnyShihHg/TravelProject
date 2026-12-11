@@ -1,6 +1,9 @@
-import { eq, asc } from 'drizzle-orm'
+import { eq, asc, inArray, like } from 'drizzle-orm'
 import type { DB } from './db'
-import { tripImports, tripImportMedia, media, trips } from '../database/schema'
+import {
+  tripImports, tripImportMedia, media, trips, tripImages, destinations, spots,
+  mediaDestinations, mediaSpots, heroImages, heroContent, contentBlocks, contentSnippets
+} from '../database/schema'
 
 // 去掉 0/O、1/I/L 這些念出來或手抄容易搞混的字 —— 這個代碼要被人複製給 AI
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
@@ -78,4 +81,49 @@ export function parseImportContent(input: unknown): ImportContent | null {
     removedLines: Array.isArray(c.removedLines) ? (c.removedLines as unknown[]).filter((x): x is string => typeof x === 'string') : [],
     pages
   }
+}
+
+/**
+ * 從一批圖片中找出「網站上沒有任何地方在用」的那些。
+ * 除了有外鍵的地方（行程相簿、封面、景點／地點相簿、hero），
+ * 富文本內文與範本裡的 <img> 只存網址字串，所以用檔名（r2Key）搜尋區塊內容。
+ */
+export async function findUnusedMedia(db: DB, ids: number[]) {
+  if (!ids.length) return []
+  const rows = await db.select({ id: media.id, r2Key: media.r2Key, url: media.url })
+    .from(media).where(inArray(media.id, ids)).all()
+
+  const used = new Set<number>()
+  const fkUsages = await Promise.all([
+    db.select({ id: tripImages.mediaId }).from(tripImages).where(inArray(tripImages.mediaId, ids)).all(),
+    db.select({ id: destinations.coverMediaId }).from(destinations).where(inArray(destinations.coverMediaId, ids)).all(),
+    db.select({ id: spots.coverMediaId }).from(spots).where(inArray(spots.coverMediaId, ids)).all(),
+    db.select({ id: mediaDestinations.mediaId }).from(mediaDestinations).where(inArray(mediaDestinations.mediaId, ids)).all(),
+    db.select({ id: mediaSpots.mediaId }).from(mediaSpots).where(inArray(mediaSpots.mediaId, ids)).all(),
+    db.select({ id: heroImages.mediaId }).from(heroImages).where(inArray(heroImages.mediaId, ids)).all(),
+    db.select({ id: heroContent.ogMediaId }).from(heroContent).where(inArray(heroContent.ogMediaId, ids)).all()
+  ])
+  for (const list of fkUsages) for (const r of list) if (r.id != null) used.add(r.id)
+
+  for (const m of rows) {
+    if (used.has(m.id)) continue
+    const pattern = `%${m.r2Key}%`
+    const [inBlock, inSnippet] = await Promise.all([
+      db.select({ id: contentBlocks.id }).from(contentBlocks).where(like(contentBlocks.data, pattern)).get(),
+      db.select({ id: contentSnippets.id }).from(contentSnippets).where(like(contentSnippets.data, pattern)).get()
+    ])
+    if (inBlock || inSnippet) used.add(m.id)
+  }
+  return rows.filter(m => !used.has(m.id))
+}
+
+/** 從拆解內容裡拿掉已刪除的圖片，讓 get_import 不會給出失效的圖 */
+export function dropImagesFromContent(raw: string | null, removed: Set<number>) {
+  if (!raw) return raw
+  const content = JSON.parse(raw) as ImportContent
+  content.pages = content.pages.map(p => ({
+    ...p,
+    items: p.items.filter(it => it.type !== 'image' || !removed.has(it.mediaId))
+  }))
+  return JSON.stringify(content)
 }

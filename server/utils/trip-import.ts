@@ -176,6 +176,47 @@ async function planPlaces(db: DB, input: Record<string, unknown>) {
 }
 
 /**
+ * 行程同時掛了國家和它底下的城市時提醒：麵包屑本來就會從城市帶出國家，
+ * 國家多掛一次只會讓後台與地點頁重複。不擋下來，只給 warning。
+ */
+async function warnCountryWithItsCity(
+  db: DB,
+  plan: Awaited<ReturnType<typeof planPlaces>>,
+  refs: unknown[],
+  warn: (path: string, message: string) => void
+) {
+  // 先把每個參照（數字 id、沿用既有的 ref、新建的 ref）都換成「自己的 key + 上層 key」
+  const toId = (v: unknown) => isPosInt(v) ? v : isNonEmpty(v) ? plan.existingDest.get(v) : undefined
+  const ids = refs.map(toId).filter((v): v is number => v !== undefined)
+  const rows = ids.length
+    ? await db.select({ id: destinations.id, name: destinations.name, parentId: destinations.parentId })
+        .from(destinations).where(inArray(destinations.id, ids)).all()
+    : []
+  const byId = new Map(rows.map(r => [r.id, r]))
+
+  const nodes = refs.map((v) => {
+    const id = toId(v)
+    if (id !== undefined) {
+      const row = byId.get(id)
+      return row ? { key: `id:${id}`, parent: row.parentId ? `id:${row.parentId}` : null, name: row.name } : null
+    }
+    const d = isNonEmpty(v) ? plan.newDests.find(x => x.ref === v) : undefined
+    if (!d) return null
+    const p = d.parent
+    const parent = p === undefined ? null : toId(p) !== undefined ? `id:${toId(p)}` : `ref:${p}`
+    return { key: `ref:${d.ref}`, parent, name: d.name }
+  })
+
+  nodes.forEach((n, i) => {
+    if (!n) return
+    const city = nodes.find(c => c?.parent === n.key)
+    if (city) {
+      warn(`trip.destinationIds[${i}]`, `已經放了「${city.name}」，不需要再放它所屬的「${n.name}」（麵包屑會自動帶出國家），建議拿掉`)
+    }
+  })
+}
+
+/**
  * 驗證整包資料。dryRun 與正式寫入共用這一支，AI 可以先 dryRun 看錯誤自己修正再送。
  * 錯誤訊息刻意寫得像給人看的（中文、帶路徑），AI 跟人都看得懂。
  */
@@ -307,7 +348,10 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     }
     if (trip.destinationIds !== undefined) {
       if (!Array.isArray(trip.destinationIds)) err('trip.destinationIds', '必須是陣列')
-      else trip.destinationIds.forEach((v, i) => checkDestRef(`trip.destinationIds[${i}]`, v))
+      else {
+        trip.destinationIds.forEach((v, i) => checkDestRef(`trip.destinationIds[${i}]`, v))
+        await warnCountryWithItsCity(db, plan, trip.destinationIds, warn)
+      }
     }
     if (!Array.isArray(trip.destinationIds) || trip.destinationIds.length === 0) {
       warn('trip.destinationIds', '沒有指定地點，前台麵包屑與地點頁不會出現這個行程')
