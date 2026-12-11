@@ -13,6 +13,19 @@ const links = [
 // Footer 連向所有目的地頁，讓這些頁面在每一頁都有內部連結入口
 // —— 否則它們只有行程詳情頁連得到，等於半個孤兒頁。
 const { data: destinations } = await useFetch<Destination[]>('/api/destinations', { key: 'footer-destinations' })
+
+// API 只照 rank → 名稱排序，城市不會自動跟在所屬國家後面，
+// 所以在這裡依國家分組：國家照原順序，城市排在自己的國家底下
+const groupedDestinations = computed(() => {
+  const all = destinations.value ?? []
+  const countries = all.filter(d => d.type === 'country')
+  const countryIds = new Set(countries.map(c => c.id))
+  return [
+    ...countries.flatMap(c => [c, ...all.filter(d => d.type === 'city' && d.parentId === c.id)]),
+    // 沒有所屬國家的城市（資料不完整）放最後，不讓它消失
+    ...all.filter(d => d.type === 'city' && (d.parentId === null || !countryIds.has(d.parentId)))
+  ]
+})
 </script>
 
 <template>
@@ -55,7 +68,7 @@ const { data: destinations } = await useFetch<Destination[]>('/api/destinations'
           熱門目的地
         </h3>
         <ul class="mt-3 space-y-2">
-          <li v-for="d in destinations" :key="d.id">
+          <li v-for="d in groupedDestinations" :key="d.id">
             <NuxtLink
               :to="`/destinations/${d.slug}`"
               class="text-sm text-gray-500 hover:text-primary"

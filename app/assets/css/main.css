@@ -5,10 +5,11 @@
 .prose img {
   display: block;
   border-radius: 0.5rem;
-  width: 600px;
-  max-width: 100%;
-  aspect-ratio: 3 / 2;
+  /* 照原圖比例顯示，不裁切（PDF 匯入的圖常是方形或直式海報，裁成 3:2 會切掉標題）；
+     直式圖限制高度，避免一張圖佔滿整個畫面 */
+  width: auto;
+  max-width: min(600px, 100%);
+  max-height: 600px;
   height: auto;
-  object-fit: cover;
   margin: 1.5rem auto;
 }
