@@ -16,7 +16,7 @@ export const MIN_IMAGE_EDGE = 300
  * @typedef {{ page: number, items: LayoutItem[] }} LayoutPage
  * @typedef {{ ref: number, page: number, width: number, height: number, bytes: Uint8Array, mime: string }} LayoutImage
  * @typedef {{ width: number, height: number, kind?: number, data?: Uint8Array | Uint8ClampedArray, bitmap?: unknown }} PdfImageObject
- * @typedef {(img: PdfImageObject) => Promise<{ bytes: Uint8Array, mime: string } | null>} ImageEncoder
+ * @typedef {(img: PdfImageObject, orientation?: Orientation) => Promise<{ bytes: Uint8Array, mime: string } | null>} ImageEncoder
  */
 
 /**
@@ -48,14 +48,15 @@ export async function extractPdfLayout(pdfjs, data, { encodeImage, onProgress })
       const imageEls = []
       for (const img of placed) {
         if (Math.max(img.obj.width, img.obj.height) < MIN_IMAGE_EDGE) continue
-        const encoded = await encodeImage(img.obj)
+        const encoded = await encodeImage(img.obj, img.orientation)
         if (!encoded) continue
         const hash = await sha256Hex(encoded.bytes)
         let ref = refByHash.get(hash)
         if (ref === undefined) {
           ref = images.length
           refByHash.set(hash, ref)
-          images.push({ ref, page: p, width: img.obj.width, height: img.obj.height, ...encoded })
+          const swap = img.orientation.swap
+          images.push({ ref, page: p, width: swap ? img.obj.height : img.obj.width, height: swap ? img.obj.width : img.obj.height, ...encoded })
         }
         imageEls.push({ kind: 'image', top: img.top, bottom: img.bottom, ref })
       }
@@ -121,7 +122,7 @@ async function readImages(pdfjs, page) {
     else if (fn === OPS.paintImageXObject || fn === OPS.paintImageXObjectRepeat) {
       // 圖片畫在單位正方形上，四個角經過 CTM 轉換後的 y 範圍就是它在頁面上的位置
       const ys = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => ctm[1] * x + ctm[3] * y + ctm[5])
-      found.push({ name: args[0], top: Math.max(...ys), bottom: Math.min(...ys) })
+      found.push({ name: args[0], top: Math.max(...ys), bottom: Math.min(...ys), orientation: orientationFromCtm(ctm) })
     }
   }
 
@@ -135,7 +136,7 @@ async function readImages(pdfjs, page) {
         resolve(null)
       }
     })
-    if (obj) result.push({ obj, top: f.top, bottom: f.bottom })
+    if (obj) result.push({ obj, top: f.top, bottom: f.bottom, orientation: f.orientation })
   }
   return result
 }
@@ -237,4 +238,47 @@ export function toRgba(img, ImageKind) {
     return out
   }
   return null
+}
+
+/**
+ * PDF 可以把圖片旋轉或翻轉後再畫上頁面（排版軟體常把直式原圖轉 90 度放），
+ * 但圖片物件本身存的是原始方向。只取原始像素的話，PDF 上看起來是正的圖會變成橫躺。
+ *
+ * 這裡從 CTM 判斷圖片在頁面上的方向，只認 90 度的倍數與翻轉（斜放的圖當作正的）。
+ * 圖片的第 u 欄、第 v 列（0–1，v 由上往下）畫在單位正方形的 (u, 1-v)，
+ * 再換成螢幕座標（y 向下）後：X = a·u − c·v、Y = −b·u + d·v。
+ *
+ * @param {number[]} ctm
+ * @returns {Orientation}
+ */
+export function orientationFromCtm([a, b, c, d]) {
+  const sign = n => (n < 0 ? -1 : 1)
+  if (Math.abs(a) + Math.abs(d) >= Math.abs(b) + Math.abs(c)) {
+    return { swap: false, sx: sign(a), sy: sign(d) }
+  }
+  // 寬高互換：圖片的橫軸變成畫面的縱軸
+  return { swap: true, sx: sign(-c), sy: sign(-b) }
+}
+
+/**
+ * @typedef {{ swap: boolean, sx: number, sy: number }} Orientation
+ *   swap：寬高互換；sx、sy：畫面上 X、Y 方向是否反向
+ */
+
+/**
+ * 依方向算出輸出尺寸與 canvas 的 setTransform 參數。
+ * 用法：輸出 canvas 設成 { width, height }，ctx.setTransform(...matrix)，
+ * 再 ctx.drawImage(source, 0, 0, w, h)（w、h 是縮放後、旋轉前的寬高）。
+ *
+ * @param {Orientation | undefined} o
+ * @param {number} w
+ * @param {number} h
+ */
+export function orientedCanvas(o, w, h) {
+  if (!o || (!o.swap && o.sx === 1 && o.sy === 1)) return { width: w, height: h, matrix: [1, 0, 0, 1, 0, 0] }
+  if (!o.swap) {
+    return { width: w, height: h, matrix: [o.sx, 0, 0, o.sy, o.sx < 0 ? w : 0, o.sy < 0 ? h : 0] }
+  }
+  // 原圖 (x, y) → 畫面 X 由 y 決定、Y 由 x 決定
+  return { width: h, height: w, matrix: [0, o.sy, o.sx, 0, o.sx < 0 ? h : 0, o.sy < 0 ? w : 0] }
 }

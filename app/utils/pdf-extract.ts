@@ -8,7 +8,7 @@
  * 約 8MB 就會資源超限（見 server/utils/media.ts 的 MAX_UPLOAD_BYTES），
  * 行程 PDF 動輒 5～10MB；而且 PDF 解析很吃 CPU。瀏覽器做完只送縮好的 webp 上去。
  */
-import { extractPdfLayout, toRgba, sha256Hex } from '#shared/pdf/layout.js'
+import { extractPdfLayout, toRgba, sha256Hex, orientedCanvas } from '#shared/pdf/layout.js'
 
 /** 跟 image-upload.ts / 伺服器端縮圖一致 */
 const MAX_EDGE = 1600
@@ -36,8 +36,8 @@ export async function extractPdf(data: ArrayBuffer, onProgress?: (page: number, 
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
 
-  const encodeImage = async (img: PdfImageObject) => {
-    const blob = await toWebp(img, pdfjs.ImageKind)
+  const encodeImage = async (img: PdfImageObject, orientation?: Orientation) => {
+    const blob = await toWebp(img, pdfjs.ImageKind, orientation)
     return blob ? { bytes: new Uint8Array(await blob.arrayBuffer()), mime: 'image/webp' } : null
   }
 
@@ -50,7 +50,9 @@ export async function extractPdf(data: ArrayBuffer, onProgress?: (page: number, 
   return { ...layout, images }
 }
 
-async function toWebp(img: PdfImageObject, ImageKind: { GRAYSCALE_1BPP: number, RGB_24BPP: number, RGBA_32BPP: number }) {
+type Orientation = Parameters<typeof orientedCanvas>[0]
+
+async function toWebp(img: PdfImageObject, ImageKind: { GRAYSCALE_1BPP: number, RGB_24BPP: number, RGBA_32BPP: number }, orientation?: Orientation) {
   const source = document.createElement('canvas')
   source.width = img.width
   source.height = img.height
@@ -66,11 +68,16 @@ async function toWebp(img: PdfImageObject, ImageKind: { GRAYSCALE_1BPP: number, 
   }
 
   const scale = Math.min(1, MAX_EDGE / Math.max(img.width, img.height))
+  const w = Math.round(img.width * scale)
+  const h = Math.round(img.height * scale)
+  // PDF 把圖旋轉後才放上頁面時，照頁面上的方向輸出（見 orientationFromCtm）
+  const o = orientedCanvas(orientation, w, h)
   const out = document.createElement('canvas')
-  out.width = Math.round(img.width * scale)
-  out.height = Math.round(img.height * scale)
+  out.width = o.width
+  out.height = o.height
   const octx = out.getContext('2d')
   if (!octx) return null
-  octx.drawImage(source, 0, 0, out.width, out.height)
+  octx.setTransform(...(o.matrix as [number, number, number, number, number, number]))
+  octx.drawImage(source, 0, 0, w, h)
   return new Promise<Blob | null>(resolve => out.toBlob(resolve, 'image/webp', 0.85))
 }
