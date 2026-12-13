@@ -7,12 +7,16 @@
     "wuqiong-travel-mcp": "./server.mjs"
   },
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "check": "node check.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/canvas": "^1.2.1",
     "pdfjs-dist": "^6.5.438",
     "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }
