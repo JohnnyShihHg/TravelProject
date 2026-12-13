@@ -58,7 +58,7 @@ export function createSiteTools({ z, request, siteUrl, local }) {
      你沒辦法把對話裡的檔案交給這個工具，不先上傳的話行程會沒有圖片。`
 
   const instructions = `
-這個 MCP 讓你把旅行社的行程 PDF 建成「無穹旅行社」網站上的行程草稿。
+這個 MCP 讓你把旅行社的行程 PDF 建成「無穹旅行社」網站上的行程草稿，也可以依使用者指示修改網站上既有的行程、景點與地點。
 
 標準流程：
 1. 取得 PDF 內容（依閱讀順序排好的文字段落與圖片，圖片已上傳到網站圖片庫）：
@@ -94,6 +94,15 @@ ${step1}
 - 用 ref（自訂字串）在 trip.destinationIds、trip.spotIds、newSpots[].destination、spotCard.spotId 參照新建的地點景點；既有的直接用數字 id。
 - 可以在 daily_itinerary 的天與天之間插入 spotCard（景點小卡），但同一個景點不要同時插圖又放小卡。
 - 匯入的行程一律是草稿，你無法發布，也不要告訴使用者「已上線」。地點與景點會直接建立並公開，請提醒使用者到後台確認介紹文字。
+
+修改網站上既有的資料（行程、梯次、內容區塊、景點、地點）：
+- 先用 list_trips／get_trip 看現況，只改使用者要求的部分，其他欄位不要動。
+- 行程狀態是 published（已發布）時，修改會立刻出現在前台：動手前先跟使用者說明要改什麼，確認後再改。草稿可以直接改。
+- 你不能發布、下架、設為精選，也不能刪除行程；這些請使用者到後台操作。
+- 內容區塊用 update_block 整塊替換：先從 get_trip 拿到該區塊目前的完整 data，改好需要的地方再整塊送回，不要漏掉沒改的天數或欄位。
+- 拆分合併景點的做法：create_spot 建新的 → update_trip 換掉 spotIds（以及內文裡的景點小卡）→ 舊的沒有行程使用後才能 delete_spot。
+- 刪除只能刪梯次、內容區塊、行程相簿裡的圖，以及沒有被使用的景點與地點（網站會擋下仍在使用中的）。刪除前跟使用者確認。
+- 改完回報改了哪些地方，附上後台預覽連結。
 `.trim()
 
   /** 匯入作業 → 給 AI 看的格式：依頁、依順序的文字與圖片 */
@@ -162,6 +171,7 @@ ${step1}
 
   function register(server) {
     server.registerTool('list_places', {
+      annotations: { readOnlyHint: true },
       title: '列出地點、景點與主題標籤',
       description: '取得網站現有的地點（國家／城市）、景點與主題標籤。建立行程時只能使用這裡的 id 與名稱。',
       inputSchema: {}
@@ -183,6 +193,7 @@ ${step1}
     })
 
     server.registerTool('get_import', {
+      annotations: { readOnlyHint: true },
       title: '讀取 PDF 匯入內容',
       description: '用匯入代碼（PDF-XXXXXX）取得 PDF 依閱讀順序拆出的文字段落與圖片。圖片已在網站圖片庫，回傳 mediaId 與站內路徑 src（插入內文時直接用 src）。若已經建過行程也會一併回傳。',
       inputSchema: { code: z.string().describe('匯入代碼，例如 PDF-MQET62') }
@@ -192,6 +203,7 @@ ${step1}
     })
 
     server.registerTool('view_page', {
+      annotations: { readOnlyHint: true },
       title: '看 PDF 某一頁的圖',
       description: '回傳匯入作業某一頁的圖片（讓你直接看圖）與該頁的文字段落。純圖片的 PDF（投影片）用它逐頁讀內容、找要裁切的照片。',
       inputSchema: {
@@ -244,6 +256,7 @@ ${step1}
     })
 
     server.registerTool('cleanup_import', {
+      annotations: { destructiveHint: true },
       title: '清除匯入時沒用到的圖片',
       description: '行程建立後呼叫：刪掉這個匯入代碼上傳、但網站上沒有任何地方使用的圖片（行程內文、封面、相簿、景點、地點、首頁圖都算使用中）。行程還沒建立時會被拒絕。可先用 dryRun: true 看會刪哪些。',
       inputSchema: {
@@ -317,6 +330,295 @@ ${step1}
         note: '行程已建立為草稿，請使用者到後台檢查後自行發布；新建的地點與景點已公開，請提醒使用者確認介紹文字。接著呼叫 cleanup_import 清掉沒用到的圖片'
       })
     })
+
+
+    // ── 修改既有資料 ──────────────────────────────────────────────
+    // 都是打後台既有的 API；刻意不提供 status、isFeatured、rank（發布與首頁排序由人決定）與刪除行程。
+
+    const tripLinks = id => ({ editUrl: `${siteUrl}/admin/trips/${id}`, previewUrl: `${siteUrl}/admin/trips/${id}/preview` })
+    const send = (method, path, data) => api(path, {
+      method,
+      ...(data === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+    })
+    const done = (r, extra) => r.ok ? json({ ...(typeof r.body === 'object' && r.body ? r.body : {}), ...extra }) : fail(r.body?.statusMessage || `操作失敗（${r.status}）`)
+    const pick = (obj, keys) => Object.fromEntries(keys.filter(k => obj[k] !== undefined).map(k => [k, obj[k]]))
+    const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '格式必須是 YYYY-MM-DD')
+
+    async function loadTrip(tripId) {
+      const r = await api(`/api/admin/trips/${tripId}`)
+      return r.ok ? r.body : null
+    }
+
+    server.registerTool('list_trips', {
+      title: '列出行程',
+      description: '列出網站所有行程（id、標題、狀態、天數、地點），用來找到使用者說的是哪一個行程。',
+      annotations: { readOnlyHint: true },
+      inputSchema: {}
+    }, async () => {
+      const r = await api('/api/admin/trips')
+      if (!r.ok) return fail(`讀取失敗（${r.status}）`)
+      return json(r.body.map(t => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        days: t.days,
+        destinations: (t.destinations ?? []).map(d => d.name),
+        updatedAt: t.updatedAt
+      })))
+    })
+
+    server.registerTool('get_trip', {
+      title: '讀取行程完整內容',
+      description: '取得一個行程的所有資料：基本資料、狀態、地點、景點、相簿圖片、內容區塊（含 blockId 與完整 data）、出團梯次（含 batchId）。修改前一定要先讀。',
+      annotations: { readOnlyHint: true },
+      inputSchema: { tripId: z.number().int().positive() }
+    }, async ({ tripId }) => {
+      const t = await loadTrip(tripId)
+      if (!t) return fail(`找不到行程 #${tripId}`)
+      return json({
+        id: t.id,
+        status: t.status,
+        title: t.title,
+        summary: t.summary,
+        days: t.days,
+        slug: t.slug,
+        seoTitle: t.seoTitle,
+        seoDescription: t.seoDescription,
+        tagNames: (t.tags ?? []).map(x => x.name),
+        destinations: (t.destinations ?? []).map(d => ({ id: d.id, name: d.name, type: d.type, parent: d.parent?.name ?? null, isPrimary: d.isPrimary })),
+        spots: (t.spots ?? []).map(x => ({ id: x.id, name: x.name, destinationId: x.destinationId })),
+        images: (t.images ?? []).map(i => ({ mediaId: i.mediaId, isCover: i.isCover, src: i.url })),
+        blocks: (t.blocks ?? []).map(b => ({ blockId: b.id, type: b.type, data: b.data })),
+        batches: (t.batches ?? []).map(b => ({ batchId: b.id, ...pick(b, ['departureDate', 'returnDate', 'flightInfo', 'meetingPoint', 'priceInfo', 'priceFrom', 'groupSize']) })),
+        ...tripLinks(t.id)
+      })
+    })
+
+    server.registerTool('update_trip', {
+      title: '修改行程基本資料',
+      description: '修改行程的標題、摘要、天數、網址代稱、SEO、主題標籤、地點、景點。只帶要改的欄位；destinationIds、spotIds、tagNames 是整組替換（要保留的也要帶上）。不能改發布狀態。',
+      inputSchema: {
+        tripId: z.number().int().positive(),
+        title: z.string().optional(),
+        summary: z.string().optional(),
+        days: z.number().int().min(1).max(60).optional(),
+        slug: z.string().optional().describe('小寫英數與連字號'),
+        seoTitle: z.string().optional(),
+        seoDescription: z.string().optional(),
+        tagNames: z.array(z.string()).optional().describe('整組替換；只能用 list_places 的 tagNames'),
+        destinationIds: z.array(z.number().int().positive()).optional().describe('整組替換，第一個是主要地點；只放城市，不要同時放城市所屬的國家'),
+        spotIds: z.array(z.number().int().positive()).optional().describe('整組替換')
+      }
+    }, async ({ tripId, ...fields }) => {
+      if (fields.destinationIds?.length) {
+        const all = await api('/api/admin/destinations')
+        if (!all.ok) return fail('讀取地點失敗')
+        const byId = new Map(all.body.map(d => [d.id, d]))
+        const missing = fields.destinationIds.filter(id => !byId.has(id))
+        if (missing.length) return fail(`地點 ${missing.join('、')} 不存在`)
+        const dup = fields.destinationIds.find(id => fields.destinationIds.some(c => byId.get(c)?.parentId === id))
+        if (dup) return fail(`已經放了「${byId.get(dup).name}」底下的城市，不能再放「${byId.get(dup).name}」，請拿掉`)
+      }
+      const r = await send('PATCH', `/api/admin/trips/${tripId}`, fields)
+      if (!r.ok) return fail(r.body?.statusMessage || `修改失敗（${r.status}）`)
+      return json({ ok: true, id: tripId, status: r.body.status, changed: Object.keys(fields), ...tripLinks(tripId) })
+    })
+
+    server.registerTool('update_trip_images', {
+      title: '調整行程封面與相簿',
+      description: '設定行程封面、把圖加進相簿或從相簿移除（用 mediaId）。只是取消關聯，圖片本身留在圖片庫。內文裡的 <img> 要用 update_block 改。',
+      inputSchema: {
+        tripId: z.number().int().positive(),
+        coverMediaId: z.number().int().positive().optional(),
+        addMediaIds: z.array(z.number().int().positive()).optional(),
+        removeMediaIds: z.array(z.number().int().positive()).optional()
+      }
+    }, async ({ tripId, coverMediaId, addMediaIds = [], removeMediaIds = [] }) => {
+      const t = await loadTrip(tripId)
+      if (!t) return fail(`找不到行程 #${tripId}`)
+      for (const mediaId of removeMediaIds) {
+        const row = (t.images ?? []).find(i => i.mediaId === mediaId)
+        if (!row) continue
+        const r = await send('DELETE', `/api/admin/trip-images/${row.id}`)
+        if (!r.ok) return fail(`移除圖片 ${mediaId} 失敗：${r.body?.statusMessage ?? r.status}`)
+      }
+      for (const mediaId of addMediaIds) {
+        const r = await send('POST', `/api/admin/trips/${tripId}/images`, { mediaId })
+        if (!r.ok) return fail(`加入圖片 ${mediaId} 失敗：${r.body?.statusMessage ?? r.status}`)
+      }
+      if (coverMediaId) {
+        const r = await send('POST', `/api/admin/trips/${tripId}/images`, { mediaId: coverMediaId, isCover: true })
+        if (!r.ok) return fail(`設定封面失敗：${r.body?.statusMessage ?? r.status}`)
+      }
+      const after = await loadTrip(tripId)
+      return json({ ok: true, images: (after?.images ?? []).map(i => ({ mediaId: i.mediaId, isCover: i.isCover })), ...tripLinks(tripId) })
+    })
+
+    /** 景點小卡：get_trip 讀出來會帶 spot 的展開資料，寫回時拿掉；沒有 id 的補一個 */
+    function cleanBlockData(type, data) {
+      if (type !== 'daily_itinerary' || !Array.isArray(data.items)) return data
+      return {
+        ...data,
+        items: data.items.map((it, i) => {
+          if (it.kind !== 'spotCard') return it
+          const rest = { ...it }
+          delete rest.spot
+          return { ...rest, id: rest.id || `mcp-${Date.now().toString(36)}-${i}` }
+        })
+      }
+    }
+
+    server.registerTool('update_block', {
+      title: '修改內容區塊',
+      description: '整塊替換一個內容區塊（行程總覽、航班、每日行程、說明文字）。先用 get_trip 拿到目前的 data，改好後整塊送回；區塊類型不能變。每日行程的景點小卡 spotId 要用數字 id。',
+      inputSchema: {
+        tripId: z.number().int().positive(),
+        blockId: z.number().int().positive(),
+        block
+      }
+    }, async ({ tripId, blockId, block: input }) => {
+      const t = await loadTrip(tripId)
+      const current = t?.blocks?.find(b => b.id === blockId)
+      if (!current) return fail(`行程 #${tripId} 沒有區塊 #${blockId}`)
+      if (current.type !== input.type) return fail(`區塊 #${blockId} 是 ${current.type}，不能改成 ${input.type}`)
+      const { type, ...data } = input
+      const bad = (data.items ?? []).find(it => it.kind === 'spotCard' && typeof it.spotId !== 'number')
+      if (bad) return fail('景點小卡的 spotId 要用數字 id（新景點先用 create_spot 建立）')
+      const r = await send('PATCH', `/api/admin/blocks/${blockId}`, { data: cleanBlockData(type, data) })
+      return done(r, tripLinks(tripId))
+    })
+
+    server.registerTool('add_block', {
+      title: '新增內容區塊',
+      description: '在行程最後面新增一個內容區塊。',
+      inputSchema: { tripId: z.number().int().positive(), block }
+    }, async ({ tripId, block: input }) => {
+      const { type, ...data } = input
+      const r = await send('POST', `/api/admin/trips/${tripId}/blocks`, { type, data: cleanBlockData(type, data) })
+      return done(r, tripLinks(tripId))
+    })
+
+    server.registerTool('delete_block', {
+      title: '刪除內容區塊',
+      description: '刪除行程的一個內容區塊。刪除前先跟使用者確認。',
+      annotations: { destructiveHint: true },
+      inputSchema: { tripId: z.number().int().positive(), blockId: z.number().int().positive() }
+    }, async ({ tripId, blockId }) => {
+      const t = await loadTrip(tripId)
+      if (!t?.blocks?.some(b => b.id === blockId)) return fail(`行程 #${tripId} 沒有區塊 #${blockId}`)
+      return done(await send('DELETE', `/api/admin/blocks/${blockId}`), tripLinks(tripId))
+    })
+
+    const batchFields = {
+      departureDate: dateStr.optional(),
+      returnDate: dateStr.optional(),
+      flightInfo: z.string().optional(),
+      meetingPoint: z.string().optional(),
+      priceInfo: z.string().optional().describe('給人看的價格文字'),
+      priceFrom: z.number().int().positive().optional().describe('純數字團費，例如 39900'),
+      groupSize: z.number().int().positive().optional().describe('成團人數')
+    }
+    const todayTw = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+
+    server.registerTool('add_batch', {
+      title: '新增出團梯次',
+      description: '幫行程新增一個出團梯次。日期一定要是使用者或 PDF 給的，不要自己猜。',
+      inputSchema: { tripId: z.number().int().positive(), ...batchFields, departureDate: dateStr, returnDate: dateStr }
+    }, async ({ tripId, ...fields }) => {
+      if (fields.departureDate < todayTw()) return fail(`出發日期 ${fields.departureDate} 已經過了`)
+      return done(await send('POST', `/api/admin/trips/${tripId}/batches`, fields), tripLinks(tripId))
+    })
+
+    server.registerTool('update_batch', {
+      title: '修改出團梯次',
+      description: '修改梯次的日期、價格、集合地點等，只帶要改的欄位。',
+      inputSchema: { tripId: z.number().int().positive(), batchId: z.number().int().positive(), ...batchFields }
+    }, async ({ tripId, batchId, ...fields }) => {
+      const t = await loadTrip(tripId)
+      if (!t?.batches?.some(b => b.id === batchId)) return fail(`行程 #${tripId} 沒有梯次 #${batchId}`)
+      if (fields.departureDate && fields.departureDate < todayTw()) return fail(`出發日期 ${fields.departureDate} 已經過了`)
+      return done(await send('PATCH', `/api/admin/batches/${batchId}`, fields), tripLinks(tripId))
+    })
+
+    server.registerTool('delete_batch', {
+      title: '刪除出團梯次',
+      description: '刪除行程的一個出團梯次。',
+      annotations: { destructiveHint: true },
+      inputSchema: { tripId: z.number().int().positive(), batchId: z.number().int().positive() }
+    }, async ({ tripId, batchId }) => {
+      const t = await loadTrip(tripId)
+      if (!t?.batches?.some(b => b.id === batchId)) return fail(`行程 #${tripId} 沒有梯次 #${batchId}`)
+      return done(await send('DELETE', `/api/admin/batches/${batchId}`), tripLinks(tripId))
+    })
+
+    const destFields = {
+      name: z.string().optional(),
+      slug: z.string().optional().describe('英文網址代稱'),
+      description: z.string().optional(),
+      coverMediaId: z.number().int().positive().optional()
+    }
+
+    server.registerTool('create_destination', {
+      title: '新增地點',
+      description: '新增國家或城市（城市要指定所屬國家 parentId）。新增後會直接公開。',
+      inputSchema: {
+        name: z.string(),
+        type: z.enum(['country', 'city']),
+        parentId: z.number().int().positive().optional(),
+        slug: z.string().optional(),
+        description: z.string().optional(),
+        coverMediaId: z.number().int().positive().optional()
+      }
+    }, async ({ coverMediaId, ...fields }) => {
+      const r = await send('POST', '/api/admin/destinations', fields)
+      if (!r.ok || !coverMediaId) return done(r)
+      return done(await send('PATCH', `/api/admin/destinations/${r.body.id}`, { coverMediaId }))
+    })
+
+    server.registerTool('update_destination', {
+      title: '修改地點',
+      description: '修改國家或城市的名稱、網址代稱、介紹、封面，或城市所屬的國家。只帶要改的欄位。',
+      inputSchema: { destinationId: z.number().int().positive(), ...destFields, parentId: z.number().int().positive().optional().describe('城市所屬的國家') }
+    }, async ({ destinationId, ...fields }) => done(await send('PATCH', `/api/admin/destinations/${destinationId}`, fields)))
+
+    server.registerTool('delete_destination', {
+      title: '刪除地點',
+      description: '刪除沒有任何城市、景點、行程使用的地點（還在使用中會被擋下）。刪除前先跟使用者確認。',
+      annotations: { destructiveHint: true },
+      inputSchema: { destinationId: z.number().int().positive() }
+    }, async ({ destinationId }) => done(await send('DELETE', `/api/admin/destinations/${destinationId}`)))
+
+    const spotFields = {
+      name: z.string().optional(),
+      slug: z.string().optional().describe('英文網址代稱'),
+      destinationId: z.number().int().positive().optional().describe('所在地點，盡量用城市'),
+      description: z.string().optional().describe('2～4 句的景點介紹'),
+      address: z.string().optional(),
+      coverMediaId: z.number().int().positive().optional()
+    }
+
+    server.registerTool('create_spot', {
+      title: '新增景點',
+      description: '新增景點。新增後會直接公開；要掛到行程請再用 update_trip 的 spotIds。',
+      inputSchema: { ...spotFields, name: z.string() }
+    }, async ({ coverMediaId, ...fields }) => {
+      const r = await send('POST', '/api/admin/spots', fields)
+      if (!r.ok || !coverMediaId) return done(r)
+      return done(await send('PATCH', `/api/admin/spots/${r.body.id}`, { coverMediaId }))
+    })
+
+    server.registerTool('update_spot', {
+      title: '修改景點',
+      description: '修改景點的名稱、網址代稱、所在地點、介紹、地址、封面。只帶要改的欄位。',
+      inputSchema: { spotId: z.number().int().positive(), ...spotFields }
+    }, async ({ spotId, ...fields }) => done(await send('PATCH', `/api/admin/spots/${spotId}`, fields)))
+
+    server.registerTool('delete_spot', {
+      title: '刪除景點',
+      description: '刪除沒有行程使用的景點（還有行程使用會被擋下，要先用 update_trip 從行程移除）。刪除前先跟使用者確認。',
+      annotations: { destructiveHint: true },
+      inputSchema: { spotId: z.number().int().positive() }
+    }, async ({ spotId }) => done(await send('DELETE', `/api/admin/spots/${spotId}`)))
 
     server.registerPrompt('import_trip_from_pdf', {
       title: '從 PDF 匯入行程',

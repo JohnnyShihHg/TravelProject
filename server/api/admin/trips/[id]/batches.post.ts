@@ -1,32 +1,26 @@
+import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
-import { batches } from '../../../../database/schema'
-
-interface CreateBatchBody {
-  departureDate: string
-  returnDate: string
-  flightInfo?: string
-  meetingPoint?: string
-  priceInfo?: string
-  priceFrom?: number
-  groupSize?: number
-}
+import { batches, trips } from '../../../../database/schema'
+import { pickBatchFields } from '../../../../utils/batch-input'
 
 export default defineEventHandler(async (event) => {
   const tripId = Number(getRouterParam(event, 'id'))
-  const body = await readBody<CreateBatchBody>(event)
-
+  const body = pickBatchFields(await readBody(event))
   if (!body.departureDate || !body.returnDate) {
     throw createError({ statusCode: 400, statusMessage: '請填寫出發日期與回程日期' })
   }
 
   const db = getDB(event)
+  if (!await db.select({ id: trips.id }).from(trips).where(eq(trips.id, tripId)).get()) {
+    throw createError({ statusCode: 404, statusMessage: '找不到行程' })
+  }
   return db.insert(batches).values({
     tripId,
     departureDate: body.departureDate,
     returnDate: body.returnDate,
-    flightInfo: body.flightInfo || null,
-    meetingPoint: body.meetingPoint || null,
-    priceInfo: body.priceInfo || null,
+    flightInfo: body.flightInfo ?? null,
+    meetingPoint: body.meetingPoint ?? null,
+    priceInfo: body.priceInfo ?? null,
     priceFrom: body.priceFrom ?? null,
     groupSize: body.groupSize ?? null
   }).returning().get()

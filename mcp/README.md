@@ -34,10 +34,17 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 | `view_page` | 看匯入作業某一頁的圖（AI 直接看圖）與文字 |
 | `crop_image` | 從一張圖裁出一塊存成新圖（純圖片 PDF 裁照片用），回傳縮圖讓 AI 確認 |
 | `upload_image` | （本機）上傳單張本機圖片 |
+| `list_trips`、`get_trip` | 列出行程、讀取一個行程的完整內容（區塊、梯次都帶 id） |
+| `update_trip` | 改行程標題、摘要、天數、SEO、標籤、地點、景點（不能改發布狀態） |
+| `update_trip_images` | 設封面、加入或移出相簿 |
+| `add_block`、`update_block`、`delete_block` | 新增、整塊替換、刪除內容區塊 |
+| `add_batch`、`update_batch`、`delete_batch` | 出團梯次（不接受已經過去的出發日期） |
+| `create_destination`、`update_destination`、`delete_destination` | 地點（刪除只限沒有被使用的） |
+| `create_spot`、`update_spot`、`delete_spot` | 景點（刪除只限沒有行程使用的） |
 | `import_trip` | 一次建立行程（可同時新建地點、景點），先 `dryRun: true` 檢查再正式送出 |
 | `cleanup_import` | 行程建好後，刪掉這次匯入上傳、但網站上沒有任何地方用到的圖片（例如純圖片 PDF 的整頁投影片） |
 
-刻意沒有發布、修改既有行程的工具；唯一的刪除是 `cleanup_import`，只刪這次匯入上傳、而且沒在使用中的圖片，行程還沒建立時會拒絕執行。內容規則（業務聯絡資訊不放進內文、圖文照 PDF 順序、景點怎麼判斷）寫在 `server.mjs` 的 `INSTRUCTIONS`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
+刻意沒有發布、下架、設精選、刪除行程的工具，這些一定要人在後台操作。修改已發布的行程會立刻出現在前台，MCP 的說明要求 AI 先跟使用者確認；刪除只能刪梯次、內容區塊、相簿關聯，以及沒有被使用的景點、地點與匯入圖片。內容規則寫在 `shared/mcp/tools.js`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
 
 ## 安裝
 
