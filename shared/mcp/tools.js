@@ -65,7 +65,7 @@ export function createSiteTools({ z, request, siteUrl, local }) {
 ${step1}
    頁首頁尾（旅行社名稱、業務聯絡資訊、頁碼）已自動濾掉，列在 removedLines。
 2. 呼叫 list_places 取得網站現有的地點、景點、主題標籤。
-3. 依內容組出 import_trip 的資料。先用 dryRun: true 檢查，依 errors 修正後再正式送出。
+3. 依內容組出 import_trip 的資料。先用 dryRun: true 檢查，errors 一定要修正；warnings 也要逐條處理，不能處理的在回報裡告訴使用者。修好再正式送出。
 4. 行程建好後呼叫 cleanup_import（帶同一個匯入代碼），刪掉這次上傳但沒用到的圖片，避免圖片庫堆滿用不到的整頁圖。
 5. 回報給使用者：後台編輯與預覽連結、新建了哪些地點與景點、清掉幾張沒用到的圖片、warnings。
 
@@ -82,6 +82,7 @@ ${step1}
 - 航班放 flight 區塊；團費、報名截止、費用包含與不包含放 richtext 區塊；行程總覽與特色放 highlights 區塊。
 - 區塊順序：highlights → flight → daily_itinerary → richtext（費用說明）。
 - 出團日期放 batches：日期 YYYY-MM-DD；priceFrom 是純數字（例如 39900）；priceInfo 是給人看的文字（報名截止日也寫在這裡）。
+- PDF 沒寫的資訊不要自己編：沒有出發日期就整個省略 batches（不要用航班或猜測的日期），沒有團費就不要填 priceFrom、priceInfo。回報時告訴使用者哪些要到後台補。
 - 封面（coverMediaId）挑最能代表行程的風景照；已經插在內文的圖不要再放進 galleryMediaIds。地圖、名片、純文字圖不要用。
 
 地點與景點：

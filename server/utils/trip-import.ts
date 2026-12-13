@@ -176,14 +176,16 @@ async function planPlaces(db: DB, input: Record<string, unknown>) {
 }
 
 /**
- * 行程同時掛了國家和它底下的城市時提醒：麵包屑本來就會從城市帶出國家，
- * 國家多掛一次只會讓後台與地點頁重複。不擋下來，只給 warning。
+ * 行程同時掛了國家和它底下的城市時擋下來：麵包屑本來就會從城市帶出國家，
+ * 國家多掛一次只會讓後台與地點頁重複。
+ *
+ * 原本只給 warning，但實測 Gemini 會無視 warning 照樣送出，所以改成錯誤。
  */
-async function warnCountryWithItsCity(
+async function rejectCountryWithItsCity(
   db: DB,
   plan: Awaited<ReturnType<typeof planPlaces>>,
   refs: unknown[],
-  warn: (path: string, message: string) => void
+  err: (path: string, message: string) => void
 ) {
   // 先把每個參照（數字 id、沿用既有的 ref、新建的 ref）都換成「自己的 key + 上層 key」
   const toId = (v: unknown) => isPosInt(v) ? v : isNonEmpty(v) ? plan.existingDest.get(v) : undefined
@@ -211,9 +213,14 @@ async function warnCountryWithItsCity(
     if (!n) return
     const city = nodes.find(c => c?.parent === n.key)
     if (city) {
-      warn(`trip.destinationIds[${i}]`, `已經放了「${city.name}」，不需要再放它所屬的「${n.name}」（麵包屑會自動帶出國家），建議拿掉`)
+      err(`trip.destinationIds[${i}]`, `已經放了「${city.name}」，不能再放它所屬的「${n.name}」（麵包屑會自動帶出國家），請拿掉「${n.name}」`)
     }
   })
+}
+
+/** 台灣的今天（YYYY-MM-DD）。Worker 的時區是 UTC，直接用 toISOString 在早上 8 點前會差一天 */
+function todayInTaiwan() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
 }
 
 /**
@@ -350,7 +357,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
       if (!Array.isArray(trip.destinationIds)) err('trip.destinationIds', '必須是陣列')
       else {
         trip.destinationIds.forEach((v, i) => checkDestRef(`trip.destinationIds[${i}]`, v))
-        await warnCountryWithItsCity(db, plan, trip.destinationIds, warn)
+        await rejectCountryWithItsCity(db, plan, trip.destinationIds, err)
       }
     }
     if (!Array.isArray(trip.destinationIds) || trip.destinationIds.length === 0) {
@@ -467,6 +474,10 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
         if (isStr(dep) && isStr(ret) && DATE_RE.test(dep) && DATE_RE.test(ret) && ret < dep) {
           err(`${p}.returnDate`, '回程日期不能早於出發日期')
         }
+        // 已經出發過的梯次沒有意義，通常是 AI 在 PDF 沒寫日期時自己編的（實測 Gemini 會這樣做）
+        if (isStr(dep) && DATE_RE.test(dep) && dep < todayInTaiwan()) {
+          err(`${p}.departureDate`, `出發日期 ${dep} 已經過了。PDF 沒有寫出發日期的話，不要建立梯次（batches 整個省略），由使用者到後台補上`)
+        }
         for (const f of ['flightInfo', 'meetingPoint', 'priceInfo']) {
           if (b[f] !== undefined && !isStr(b[f])) err(`${p}.${f}`, '必須是文字')
         }
@@ -476,7 +487,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
       })
     }
   } else {
-    warn('batches', '沒有出團梯次，前台出團日曆不會出現這個行程')
+    warn('batches', '沒有出團梯次（PDF 沒寫出發日期時這是正確的，不要自己編日期），請提醒使用者到後台補上，否則前台出團日曆不會出現這個行程')
   }
 
   if (input.importCode !== undefined && !isStr(input.importCode)) err('importCode', '必須是文字')
