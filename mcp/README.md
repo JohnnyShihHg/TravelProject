@@ -1,6 +1,11 @@
 # 無穹旅行社 MCP
 
-讓 AI（Claude Desktop、Claude Code、Cursor 等支援 MCP 的工具）把行程 PDF 建成網站上的行程**草稿**。
+讓 AI 把行程 PDF 建成網站上的行程**草稿**。有兩個版本，工具與規則共用同一份（`shared/mcp/tools.js`）：
+
+| 版本 | 給誰用 | 位置 |
+|---|---|---|
+| 本機版 | Claude Code、Claude Desktop、Codex、Cursor（裝在自己電腦上） | `mcp/server.mjs` |
+| 遠端版 | 網頁版、手機版 AI（claude.ai 網頁與 App 的自訂連接器等） | 網站的 `/mcp`（`server/routes/mcp.ts`） |
 
 ## 使用流程
 
@@ -8,7 +13,9 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 
 **本機 AI（Claude Code、Claude Desktop、Cursor）**：直接給 AI PDF 的檔案路徑，例如「把 ~/Downloads/峴港五日.pdf 建成行程」。MCP 的 `ingest_pdf` 會在你的電腦上拆解並上傳，不用開後台。
 
-**網頁版 AI（之後 MCP 搬到 Cloudflare 時）**：網頁版的 AI 沒辦法把 PDF 檔交給遠端 MCP，所以要先到後台「匯入 PDF」（`/admin/imports`）上傳，拿到匯入代碼（例如 `PDF-4QSV27`），再跟 AI 說「建立 PDF-4QSV27」。後台也可以勾掉不要的圖（例如名片）。
+**網頁版、手機版 AI**：網頁版的 AI 沒辦法把對話裡的 PDF 檔交給遠端 MCP，所以要先到後台「匯入 PDF」（`/admin/imports`，手機瀏覽器也可以）上傳，拿到匯入代碼（例如 `PDF-4QSV27`），再跟 AI 說「建立 PDF-4QSV27」。後台也可以勾掉不要的圖（例如名片）。
+
+**純圖片的 PDF（投影片）**：兩個版本都一樣，AI 用 `view_page` 逐頁看圖讀內容，再用 `crop_image` 把投影片裡的實景照片裁出來用，裁切在網站上做（正式站用 Cloudflare Images），不需要使用者電腦上的任何工具。
 
 兩條路線之後都一樣：AI 對照網站現有的地點、景點，沒有的就新建，最後建立行程草稿並回傳後台預覽連結。你檢查後自己按發布。
 
@@ -24,7 +31,9 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 | `ingest_pdf` | （本機）讀本機 PDF，拆解、上傳圖片，建立匯入作業 |
 | `get_import` | 用匯入代碼取得依順序的文字與圖片 |
 | `list_places` | 網站現有的地點、景點、主題標籤 |
-| `upload_image` | 上傳單張本機圖片 |
+| `view_page` | 看匯入作業某一頁的圖（AI 直接看圖）與文字 |
+| `crop_image` | 從一張圖裁出一塊存成新圖（純圖片 PDF 裁照片用），回傳縮圖讓 AI 確認 |
+| `upload_image` | （本機）上傳單張本機圖片 |
 | `import_trip` | 一次建立行程（可同時新建地點、景點），先 `dryRun: true` 檢查再正式送出 |
 | `cleanup_import` | 行程建好後，刪掉這次匯入上傳、但網站上沒有任何地方用到的圖片（例如純圖片 PDF 的整頁投影片） |
 
@@ -32,43 +41,44 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 
 ## 安裝
 
-```bash
-cd mcp && npm install
-```
+**給別人裝（或裝在另一台電腦）**：把這句貼給對方的 AI 工具（Claude Code、Codex、Cursor 等），AI 會自己下載、安裝、設定並檢查：
 
-**Claude Code**：在專案根目錄開啟就會讀到 `.mcp.json`，不用另外設定。
+> 請照這份說明幫我安裝無穹旅行社的 MCP：https://raw.githubusercontent.com/JohnnyShihHg/TravelProject/master/mcp/INSTALL.md
 
-**Claude Desktop／Cursor**：在 MCP 設定檔加入：
+步驟寫在 [INSTALL.md](INSTALL.md)，Claude Code 會另外裝上工作流程 skill（[skill/SKILL.md](skill/SKILL.md)）。
 
-```json
-{
-  "mcpServers": {
-    "wuqiong-travel": {
-      "command": "node",
-      "args": ["/絕對路徑/TravelProject/mcp/server.mjs"],
-      "env": {
-        "TRAVEL_SITE_URL": "http://localhost:3000"
-      }
-    }
-  }
-}
-```
+**在這個專案裡開發**：`cd mcp && npm install`，在專案根目錄開 Claude Code 就會讀到 `.mcp.json`。
+
+裝好後可以用 `npm run check`（在 `mcp` 資料夾）確認套件與網站連線。
 
 ## 環境變數
 
 | 變數 | 說明 |
 |---|---|
-| `TRAVEL_SITE_URL` | 網站網址，預設 `http://localhost:3000` |
+| `TRAVEL_SITE_URL` | 網站網址，預設 `http://localhost:3000`；正式站是 `https://wuqiong-travel.nadia861130.workers.dev` |
 | `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | 正式站補上 Cloudflare Access 後的 Service Token，本機開發不需要 |
 
-⚠️ 正式站 `/admin` 目前還沒有任何驗證（見 `PLANNING_NOTES.md`）。在補上 Cloudflare Access 之前，**不要**把 `TRAVEL_SITE_URL` 指向正式站給別人用。
+⚠️ 正式站 `/admin` 目前還沒有任何驗證（見 `PLANNING_NOTES.md`），知道網址的人都能進後台，MCP 只是用同一組 API。補上 Cloudflare Access 後，裝了 MCP 的人要另外設定 Service Token（見上表）。
 
-## 之後：改成 Cloudflare 上的遠端 MCP
+## 遠端版（網頁版、手機版 AI）
 
-除了 `ingest_pdf`（它要讀使用者電腦上的檔案，只能在本機跑），工具定義可以原封不動搬過去，只換 transport（stdio → Streamable HTTP），驗證改用 Cloudflare Access 的 OAuth，網頁版 AI（claude.ai、ChatGPT）也能連。Service Token 在 Access 上只開放這些路徑：
+網址：`https://wuqiong-travel.nadia861130.workers.dev/mcp`（Streamable HTTP，無狀態）。
+
+**加到 Claude（網頁版設定一次，手機 App 會自動同步）**：claude.ai →「設定」→「連接器」→「新增自訂連接器」，名稱填「無穹旅行社」，網址填上面那個，不用填 OAuth。之後在對話裡開啟這個連接器，說「建立 PDF-XXXXXX」即可。
+
+遠端版沒有 `ingest_pdf`、`upload_image`（讀不到使用者電腦上的檔案），其他工具都一樣。
+
+⚠️ `/mcp` 跟 `/admin` 一樣目前沒有驗證，知道網址的人都能建立草稿、上傳裁切圖片（不能發布或刪除行程）。
+
+## 之後：補上驗證
+
+買了自己的網域、設定 Cloudflare Access 時：
+
+- `/admin`、`/api/admin`、`/mcp` 一起保護。
+- 遠端版改用 OAuth 登入（claude.ai 的自訂連接器支援 OAuth），或在 Access 上設定讓連接器能通過。
+- 本機版改用 Service Token（`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`），Access 上只開放這些路徑：
 
 - `GET /api/admin/destinations`、`/api/admin/spots`、`/api/admin/tags`
 - `GET /api/admin/imports/*`、`POST /api/admin/imports`、`POST /api/admin/imports/*/media`、`PUT /api/admin/imports/*/content`、`POST /api/admin/imports/*/cleanup`
-- `POST /api/admin/media`
-- 匯入時會新建地點與景點，但這是在 `POST /api/admin/trips/import` 裡做的，不需要開放地點、景點的後台 API
-- `POST /api/admin/trips/import`
+- `POST /api/admin/media`、`POST /api/admin/media/*/crop`、`GET /media/*`
+- `POST /api/admin/trips/import`（匯入時新建的地點與景點也在這裡面做，不需要開放地點、景點的後台 API）

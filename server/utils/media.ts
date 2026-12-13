@@ -253,3 +253,78 @@ export async function readLocalUpload(key: string): Promise<{ data: Buffer, cont
   const contentType = EXT_CONTENT_TYPE[ext] ?? 'application/octet-stream'
   return { data: readFileSync(localPath), contentType }
 }
+
+/** 裁切範圍，用 0–1 的比例表示（左上角是 0,0），AI 看圖時不需要知道原圖的像素尺寸 */
+export interface CropBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** 裁出來的圖太小就沒有意義（通常是座標給錯），直接擋掉 */
+const MIN_CROP_EDGE = 120
+
+/** 比例 → 像素，並確保範圍落在圖內 */
+function toPixelBox(box: CropBox, imgW: number, imgH: number) {
+  const left = Math.max(0, Math.round(box.x * imgW))
+  const top = Math.max(0, Math.round(box.y * imgH))
+  const width = Math.min(imgW - left, Math.round(box.width * imgW))
+  const height = Math.min(imgH - top, Math.round(box.height * imgH))
+  if (width < MIN_CROP_EDGE || height < MIN_CROP_EDGE) {
+    throw createError({ statusCode: 400, statusMessage: `裁切範圍太小（${width}×${height}px），請確認座標是 0–1 的比例` })
+  }
+  return { left, top, width, height }
+}
+
+/**
+ * 從已存的圖片裁出一塊，存成一張新圖片（原圖不動）。
+ *
+ * 用途：純圖片的 PDF（每頁是一張投影片）上面已經印了文字，不能整張放進行程；
+ * AI 看過整頁後指定照片的位置，由這裡裁出實景照片。
+ *
+ * Cloudflare 上用 Images binding 的 trim 裁切；本機開發沒有 Images binding，
+ * 改用 pdf.js 已經帶進來的 @napi-rs/canvas（只在本機 Node 用，不會打包進 Worker）。
+ */
+export async function cropStoredImage(event: H3Event, sourceKey: string, box: CropBox): Promise<{ key: string, url: string, width: number, height: number }> {
+  const cf = getCloudflareMediaEnv(event)
+
+  if (cf) {
+    const original = await cf.bucket.get(sourceKey)
+    if (!original) throw createError({ statusCode: 404, statusMessage: '找不到原圖檔案' })
+    const bytes = await original.arrayBuffer()
+    const stream = () => new Response(bytes).body as unknown as Parameters<ImagesBinding['input']>[0]
+
+    const info = await cf.images.info(stream())
+    if (!('width' in info)) throw createError({ statusCode: 400, statusMessage: '這張圖無法裁切' })
+    const px = toPixelBox(box, info.width, info.height)
+
+    const processed = (
+      await cf.images.input(stream())
+        .transform({ trim: px })
+        .transform({ width: 1600, height: 1600, fit: 'scale-down' })
+        .output({ format: 'image/webp', quality: 85 })
+    ).response()
+    const out = await processed.arrayBuffer()
+    const key = randomKey('webp')
+    await cf.bucket.put(key, out, { httpMetadata: { contentType: 'image/webp' } })
+    return { key, url: `/media/${key}`, width: px.width, height: px.height }
+  }
+
+  const local = await readLocalUpload(sourceKey)
+  if (!local) throw createError({ statusCode: 404, statusMessage: '找不到原圖檔案' })
+  // 模組名稱放在變數裡，讓打包工具不要試圖把原生模組包進 Worker
+  const canvasModule = '@napi-rs/canvas'
+  const { createCanvas, loadImage } = await import(/* @vite-ignore */ canvasModule) as typeof import('@napi-rs/canvas')
+  const img = await loadImage(local.data)
+  const px = toPixelBox(box, img.width, img.height)
+  const canvas = createCanvas(px.width, px.height)
+  canvas.getContext('2d').drawImage(img, px.left, px.top, px.width, px.height, 0, 0, px.width, px.height)
+  const out = await canvas.encode('webp', 85)
+
+  const key = randomKey('webp')
+  const localPath = join(LOCAL_UPLOAD_DIR, key)
+  mkdirSync(dirname(localPath), { recursive: true })
+  writeFileSync(localPath, out)
+  return { key, url: `/media/${key}`, width: px.width, height: px.height }
+}
