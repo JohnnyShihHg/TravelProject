@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
   const db = getDB(event)
 
   if (destinationSlug) {
-    return db
+    const rows = await db
       .select({ id: media.id, r2Key: media.r2Key, url: media.url, createdAt: media.createdAt })
       .from(mediaDestinations)
       .innerJoin(media, eq(mediaDestinations.mediaId, media.id))
@@ -20,10 +20,11 @@ export default defineEventHandler(async (event) => {
       .where(eq(destinations.slug, destinationSlug))
       .orderBy(desc(media.createdAt))
       .all()
+    return listMediaLinks(db, rows)
   }
 
   if (spotSlug) {
-    return db
+    const rows = await db
       .select({ id: media.id, r2Key: media.r2Key, url: media.url, createdAt: media.createdAt })
       .from(mediaSpots)
       .innerJoin(media, eq(mediaSpots.mediaId, media.id))
@@ -31,6 +32,7 @@ export default defineEventHandler(async (event) => {
       .where(eq(spots.slug, spotSlug))
       .orderBy(desc(media.createdAt))
       .all()
+    return listMediaLinks(db, rows)
   }
 
   // 後台媒體庫：整份清單並帶上每張照片掛了哪些地點／景點，方便挑圖時辨識

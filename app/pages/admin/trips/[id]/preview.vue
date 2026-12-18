@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TripDetail } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ layout: 'default' })
 
@@ -8,12 +9,20 @@ definePageMeta({ layout: 'default' })
 useSeoMeta({ robots: 'noindex, nofollow' })
 
 const route = useRoute()
-const id = Number(route.params.id)
+const rawId = String(route.params.id ?? '')
+const id = /^\d+$/.test(rawId) ? Number(rawId) : NaN
+if (!Number.isSafeInteger(id) || id <= 0) {
+  throw createError({ statusCode: 404, statusMessage: '找不到這個行程', fatal: true })
+}
 
 const { data: trip, error } = await useFetch<TripDetail>(`/api/admin/trips/${id}`)
 
-if (error.value) {
-  throw createError({ statusCode: 404, statusMessage: '找不到這個行程' })
+if (error.value || !trip.value) {
+  throw createError({
+    statusCode: error.value?.statusCode ?? 404,
+    statusMessage: getErrorMessage(error.value, '找不到這個行程'),
+    fatal: true
+  })
 }
 
 useHead({ title: () => `預覽：${trip.value?.title ?? ''}｜無穹旅行社 後台` })

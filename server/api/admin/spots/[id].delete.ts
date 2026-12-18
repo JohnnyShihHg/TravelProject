@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
 import { spots, tripSpots } from '../../../database/schema'
+import { requirePositiveIntParam } from '../../../utils/request'
 
 // 與目的地一樣：還被行程用到就擋下來，不做靜默的連鎖刪除
 // （trip_spots 的外鍵是 CASCADE，直接刪會讓行程無聲無息少掉景點）。
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
+  const id = requirePositiveIntParam(event, 'id')
 
   const db = getDB(event)
   const existing = await db.select().from(spots).where(eq(spots.id, id)).get()

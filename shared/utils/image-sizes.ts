@@ -3,7 +3,7 @@
  * 前端組出來的 `?w=` 只要不在這份白名單裡，伺服器就會忽略它並送回原圖（等於全站失去響應式），
  * 而這種退化不會有任何錯誤訊息，兩邊各留一份常數遲早會漂移。
  *
- * 原檔（長邊縮進 1600px，見 server/utils/media.ts）維持在沒有參數的網址上，不列在這裡。
+ * 原檔（長邊縮進 MAX_IMAGE_EDGE = 1600px，見 shared/utils/media-constants.js）維持在沒有參數的網址上，不列在這裡。
  */
 export const DERIVATIVE_WIDTHS = [400, 800, 1200] as const
 

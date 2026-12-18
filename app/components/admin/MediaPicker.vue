@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { TripImage, MediaLibraryItem, Destination } from '~/types/trip'
+import { buildDestinationOptions } from '~/utils/destinations'
+import { uploadResizedMedia } from '~/utils/media-upload'
+import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ tripId: number, images: TripImage[], defaultDestinationSlug: string | null }>()
 const emit = defineEmits<{ refresh: [] }>()
@@ -14,19 +17,14 @@ const ALL = 'all'
 const destinationFilter = ref(props.defaultDestinationSlug || ALL)
 const uploading = ref(false)
 const uploadError = ref('')
+const actionError = ref('')
 const fileInput = ref<HTMLInputElement>()
 
-const destinationOptions = computed(() => {
-  const all = destinations.value ?? []
-  return [
-    { label: '全部照片', value: ALL },
-    // 城市顯示成「日本 › 京都」，避免同名城市分不清楚屬於哪個國家
-    ...all.map(d => ({
-      label: d.parentId ? `${all.find(p => p.id === d.parentId)?.name ?? ''} › ${d.name}` : d.name,
-      value: d.slug
-    }))
-  ]
-})
+const destinationOptions = computed(() => [
+  { label: '全部照片', value: ALL },
+  // 城市顯示成「日本 › 京都」，避免同名城市分不清楚屬於哪個國家
+  ...buildDestinationOptions(destinations.value ?? [], { getValue: d => d.slug })
+])
 
 const filteredLibrary = computed(() => {
   if (destinationFilter.value === ALL) return library.value ?? []
@@ -45,19 +43,17 @@ async function onFileSelected(e: Event) {
   uploadError.value = ''
   uploading.value = true
   try {
-    // 跟媒體庫走同一套：先在瀏覽器縮到 1600px，避免手機原檔讓 Worker 資源超限
-    const { file: toUpload } = await resizeImageForUpload(file)
-    const form = new FormData()
-    form.append('file', toUpload, (toUpload as File).name ?? file.name)
     // 上傳時自動掛上目前篩選的地點，省去事後再標記
     const slug = destinationFilter.value === ALL ? props.defaultDestinationSlug : destinationFilter.value
     const destination = (destinations.value ?? []).find(d => d.slug === slug)
-    if (destination) form.append('destinationIds', String(destination.id))
-    const created = await $fetch<MediaLibraryItem>('/api/admin/media', { method: 'POST', body: form })
+    const { media: created } = await uploadResizedMedia(
+      file,
+      destination ? { destinationIds: destination.id } : undefined
+    )
     await refreshLibrary()
     await attach(created.id)
   } catch (err) {
-    uploadError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '上傳失敗'
+    uploadError.value = getErrorMessage(err, '上傳失敗')
   } finally {
     uploading.value = false
     if (fileInput.value) fileInput.value.value = ''
@@ -65,18 +61,33 @@ async function onFileSelected(e: Event) {
 }
 
 async function attach(mediaId: number, isCover = false) {
-  await $fetch(`/api/admin/trips/${props.tripId}/images`, { method: 'POST', body: { mediaId, isCover } })
-  emit('refresh')
+  actionError.value = ''
+  try {
+    await $fetch(`/api/admin/trips/${props.tripId}/images`, { method: 'POST', body: { mediaId, isCover } })
+    emit('refresh')
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '掛載照片失敗')
+  }
 }
 
 async function setCover(mediaId: number) {
-  await $fetch(`/api/admin/trips/${props.tripId}/images`, { method: 'POST', body: { mediaId, isCover: true } })
-  emit('refresh')
+  actionError.value = ''
+  try {
+    await $fetch(`/api/admin/trips/${props.tripId}/images`, { method: 'POST', body: { mediaId, isCover: true } })
+    emit('refresh')
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '設定封面失敗')
+  }
 }
 
 async function removeImage(imageId: number) {
-  await $fetch(`/api/admin/trip-images/${imageId}`, { method: 'DELETE' })
-  emit('refresh')
+  actionError.value = ''
+  try {
+    await $fetch(`/api/admin/trip-images/${imageId}`, { method: 'DELETE' })
+    emit('refresh')
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '移除照片失敗')
+  }
 }
 </script>
 
@@ -104,6 +115,9 @@ async function removeImage(imageId: number) {
       </div>
       <p v-else class="mt-2 text-xs text-gray-400">
         尚未掛載任何照片
+      </p>
+      <p v-if="actionError" class="mt-2 text-xs text-red-600">
+        {{ actionError }}
       </p>
     </div>
 

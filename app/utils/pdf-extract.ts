@@ -9,9 +9,7 @@
  * 行程 PDF 動輒 5～10MB；而且 PDF 解析很吃 CPU。瀏覽器做完只送縮好的 webp 上去。
  */
 import { extractPdfLayout, toRgba, sha256Hex, orientedCanvas } from '#shared/pdf/layout.js'
-
-/** 跟 image-upload.ts / 伺服器端縮圖一致 */
-const MAX_EDGE = 1600
+import { MAX_IMAGE_EDGE } from '#shared/utils/media-constants.js'
 
 export { sha256Hex }
 
@@ -67,7 +65,7 @@ async function toWebp(img: PdfImageObject, ImageKind: { GRAYSCALE_1BPP: number, 
     sctx.putImageData(new ImageData(rgba, img.width, img.height), 0, 0)
   }
 
-  const scale = Math.min(1, MAX_EDGE / Math.max(img.width, img.height))
+  const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(img.width, img.height))
   const w = Math.round(img.width * scale)
   const h = Math.round(img.height * scale)
   // PDF 把圖旋轉後才放上頁面時，照頁面上的方向輸出（見 orientationFromCtm）

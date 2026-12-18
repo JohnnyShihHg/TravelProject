@@ -7,6 +7,7 @@
  * 不一次把全部景點撈到前端。
  */
 import type { AdminSpot } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
 
 const SEARCH_LIMIT = 50
 
@@ -19,12 +20,16 @@ const spotId = defineModel<number | null>({ required: true })
 const searchTerm = ref('')
 const spots = ref<AdminSpot[]>([])
 const loading = ref(false)
+const searchError = ref('')
 const selectedLabel = ref(props.selectedName ?? '')
 
 async function search(q: string) {
+  searchError.value = ''
   loading.value = true
   try {
     spots.value = await $fetch<AdminSpot[]>('/api/admin/spots', { query: { q: q || undefined, limit: SEARCH_LIMIT } })
+  } catch (err) {
+    searchError.value = getErrorMessage(err, '搜尋景點失敗')
   } finally {
     loading.value = false
   }
@@ -56,16 +61,21 @@ function onUpdate(value: number | undefined) {
 </script>
 
 <template>
-  <USelectMenu
-    v-model:search-term="searchTerm"
-    :model-value="spotId ?? undefined"
-    :items="items"
-    :loading="loading"
-    ignore-filter
-    value-key="value"
-    placeholder="搜尋景點名稱…"
-    size="sm"
-    class="w-full"
-    @update:model-value="onUpdate"
-  />
+  <div>
+    <USelectMenu
+      v-model:search-term="searchTerm"
+      :model-value="spotId ?? undefined"
+      :items="items"
+      :loading="loading"
+      ignore-filter
+      value-key="value"
+      placeholder="搜尋景點名稱…"
+      size="sm"
+      class="w-full"
+      @update:model-value="onUpdate"
+    />
+    <p v-if="searchError" class="mt-1 text-xs text-red-600">
+      {{ searchError }}
+    </p>
+  </div>
 </template>

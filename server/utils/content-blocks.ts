@@ -1,53 +1,10 @@
-import type { ContentBlockType } from '../database/schema'
-
-export interface RichTextBlockData {
-  html: string
-}
-
-export interface FlightLeg {
-  label: string // 去程 / 回程
-  date: string
-  airline: string
-  fromCode: string
-  fromName: string
-  toCode: string
-  toName: string
-  departTime: string
-  arriveTime: string
-  duration: string
-}
-
-export interface FlightBlockData {
-  legs: FlightLeg[]
-}
-
-export interface DailyItineraryDay {
-  kind: 'day'
-  day: number
-  title: string
-  html: string
-  meals: { breakfast: string, lunch: string, dinner: string }
-  hotel: string
-}
-
-/** 插在天數之間的景點小卡，spot 欄位只在回應時由 enrichDailyItineraryBlocks() 補上 */
-export interface SpotCardItem {
-  kind: 'spotCard'
-  id: string
-  spotId: number
-  caption?: string
-  imageMediaId?: number
-  spot?: { slug: string, name: string, description: string | null, coverImageUrl: string | null }
-  imageUrl?: string
-}
-
-export type DailyItineraryItem = DailyItineraryDay | SpotCardItem
-
-export interface DailyItineraryBlockData {
-  items: DailyItineraryItem[]
-}
-
-export type BlockData = RichTextBlockData | FlightBlockData | DailyItineraryBlockData
+import type {
+  BlockData,
+  ContentBlockType,
+  DailyItineraryBlockData,
+  DailyItineraryDay,
+  DailyItineraryItem
+} from '#shared/types/trip'
 
 export function defaultBlockData(type: ContentBlockType): BlockData {
   switch (type) {

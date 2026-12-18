@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TripSummary, HeroContent } from '~/types/trip'
 import { toOgImageUrl } from '#shared/utils/image-sizes'
+import { getErrorMessage } from '~/utils/error'
 
 // 兩支一起發，不要一支一支 await —— 連續 await 的話 /api/trips 要等 /api/hero
 // 回來才開始送出，而這一頁是 async component，Suspense 在這段期間會把上一頁留在
@@ -26,11 +27,17 @@ usePageSeo({
 
 const route = useRoute()
 
+function parsePositiveIntQuery(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return undefined
+  const num = Number(value)
+  return Number.isSafeInteger(num) && num > 0 ? num : undefined
+}
+
 const form = reactive({
   name: '',
   phone: '',
   email: '',
-  interestedTripId: route.query.trip ? Number(route.query.trip) : undefined as number | undefined,
+  interestedTripId: parsePositiveIntQuery(route.query.trip),
   // 首頁 hero 的「機票」選項會帶 topic 進來，先幫使用者填好詢問主題
   message: typeof route.query.topic === 'string' ? `我想詢問${route.query.topic}相關服務：` : ''
 })
@@ -51,7 +58,7 @@ async function submit() {
     await $fetch('/api/contact', { method: 'POST', body: form })
     submitted.value = true
   } catch (e) {
-    errorMessage.value = (e as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '送出失敗，請稍後再試'
+    errorMessage.value = getErrorMessage(e, '送出失敗，請稍後再試')
   } finally {
     submitting.value = false
   }

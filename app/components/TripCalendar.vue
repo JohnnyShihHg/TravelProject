@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { CalendarBatch } from '~/types/trip'
+import { taiwanNowParts } from '#shared/utils/date.js'
 
 const props = defineProps<{ batches: CalendarBatch[] }>()
 const emit = defineEmits<{ selectDate: [date: string | null] }>()
 
-const today = new Date()
-const viewYear = ref(today.getFullYear())
-const viewMonth = ref(today.getMonth()) // 0-indexed
+const initialNow = useState('trip-calendar-now', () => taiwanNowParts())
+const viewYear = ref(initialNow.value.year)
+const viewMonth = ref(initialNow.value.month - 1) // 0-indexed
 const selectedDate = ref<string | null>(null)
 
 const batchesByDate = computed(() => {
@@ -22,9 +23,9 @@ const batchesByDate = computed(() => {
 const monthLabel = computed(() => `${viewYear.value} 年 ${viewMonth.value + 1} 月`)
 
 const weeks = computed(() => {
-  const firstOfMonth = new Date(viewYear.value, viewMonth.value, 1)
-  const startOffset = firstOfMonth.getDay()
-  const daysInMonth = new Date(viewYear.value, viewMonth.value + 1, 0).getDate()
+  const firstOfMonth = new Date(Date.UTC(viewYear.value, viewMonth.value, 1))
+  const startOffset = firstOfMonth.getUTCDay()
+  const daysInMonth = new Date(Date.UTC(viewYear.value, viewMonth.value + 1, 0)).getUTCDate()
 
   const cells: { date: string | null, day: number | null }[] = []
   for (let i = 0; i < startOffset; i++) cells.push({ date: null, day: null })

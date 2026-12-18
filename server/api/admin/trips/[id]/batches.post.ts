@@ -2,9 +2,10 @@ import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
 import { batches, trips } from '../../../../database/schema'
 import { pickBatchFields } from '../../../../utils/batch-input'
+import { requirePositiveIntParam } from '../../../../utils/request'
 
 export default defineEventHandler(async (event) => {
-  const tripId = Number(getRouterParam(event, 'id'))
+  const tripId = requirePositiveIntParam(event, 'id')
   const body = pickBatchFields(await readBody(event))
   if (!body.departureDate || !body.returnDate) {
     throw createError({ statusCode: 400, statusMessage: '請填寫出發日期與回程日期' })

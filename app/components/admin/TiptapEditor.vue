@@ -5,6 +5,10 @@ import Underline from '@tiptap/extension-underline'
 import TextAlign from '@tiptap/extension-text-align'
 import Image from '@tiptap/extension-image'
 
+import type { MediaItem } from '~/types/trip'
+import { uploadResizedMedia } from '~/utils/media-upload'
+import { getErrorMessage } from '~/utils/error'
+
 const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -57,22 +61,22 @@ const buttons = computed<ToolbarButton[]>(() => {
 
 // 插入圖片：這裡插入的圖片是內文自己的圖，跟行程底下的「相簿」（trip_images）是兩回事，
 // 但共用同一個媒體庫，方便挑選已經上傳過的照片。
-interface MediaItem {
-  id: number
-  url: string
-}
-
 const imagePanelOpen = ref(false)
 const library = ref<MediaItem[]>([])
 const loadingLibrary = ref(false)
 const uploading = ref(false)
+const fileInput = ref<HTMLInputElement>()
+const uploadError = ref('')
 
 async function openImagePanel() {
   imagePanelOpen.value = !imagePanelOpen.value
   if (imagePanelOpen.value && library.value.length === 0) {
+    uploadError.value = ''
     loadingLibrary.value = true
     try {
       library.value = await $fetch<MediaItem[]>('/api/admin/media')
+    } catch (err) {
+      uploadError.value = getErrorMessage(err, '載入圖片庫失敗')
     } finally {
       loadingLibrary.value = false
     }
@@ -83,9 +87,6 @@ function insertImage(url: string) {
   run(c => c.setImage({ src: url }).run())
   imagePanelOpen.value = false
 }
-
-const fileInput = ref<HTMLInputElement>()
-const uploadError = ref('')
 
 function pickFile() {
   fileInput.value?.click()
@@ -98,14 +99,11 @@ async function onFileSelected(e: Event) {
   uploading.value = true
   try {
     // 跟媒體庫走同一套：先在瀏覽器縮到 1600px，避免手機原檔讓 Worker 資源超限
-    const { file: toUpload } = await resizeImageForUpload(file)
-    const form = new FormData()
-    form.append('file', toUpload, (toUpload as File).name ?? file.name)
-    const created = await $fetch<MediaItem>('/api/admin/media', { method: 'POST', body: form })
+    const { media: created } = await uploadResizedMedia(file)
     library.value = [created, ...library.value]
     insertImage(created.url)
   } catch (err) {
-    uploadError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '上傳失敗'
+    uploadError.value = getErrorMessage(err, '上傳失敗')
   } finally {
     uploading.value = false
     if (fileInput.value) fileInput.value.value = ''

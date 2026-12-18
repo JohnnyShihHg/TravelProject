@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { AdminDestination, MediaLibraryItem } from '~/types/trip'
+import { groupDestinationsByCountry } from '~/utils/destinations'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '目的地管理' })
@@ -7,108 +9,26 @@ useHead({ title: '目的地管理' })
 const { data: destinations, refresh } = await useFetch<AdminDestination[]>('/api/admin/destinations')
 const { data: library } = await useFetch<MediaLibraryItem[]>('/api/admin/media')
 
-const countries = computed(() => (destinations.value ?? []).filter(d => d.type === 'country'))
-
-// 國家在前、底下的城市跟著它，跟前台的階層一致
-const grouped = computed(() => countries.value.map(country => ({
-  country,
-  cities: (destinations.value ?? []).filter(c => c.parentId === country.id)
-})))
-
-// 沒有所屬國家的城市（例如國家被刪掉後留下的）單獨列出來，不要讓它消失在畫面上
-const orphanCities = computed(() =>
-  (destinations.value ?? []).filter(d => d.type === 'city' && !countries.value.some(c => c.id === d.parentId))
-)
+const destinationGroups = computed(() => groupDestinationsByCountry(destinations.value ?? []))
+const countries = computed(() => destinationGroups.value.countries)
+const grouped = computed(() => destinationGroups.value.groups)
+const orphanCities = computed(() => destinationGroups.value.orphanCities)
 
 const dialogOpen = ref(false)
 const editing = ref<AdminDestination | null>(null)
-const saving = ref(false)
-const formError = ref('')
-
-const form = reactive({
-  name: '',
-  slug: '',
-  type: 'country' as 'country' | 'city',
-  parentId: null as number | null,
-  isDomestic: false,
-  description: '',
-  coverMediaId: null as number | null,
-  rank: 0
-})
+const createType = ref<'country' | 'city'>('country')
+const createParentId = ref<number | null>(null)
 
 function openCreate(type: 'country' | 'city', parentId: number | null = null) {
   editing.value = null
-  formError.value = ''
-  Object.assign(form, {
-    name: '', slug: '', type, parentId, isDomestic: false, description: '', coverMediaId: null, rank: 0
-  })
+  createType.value = type
+  createParentId.value = parentId
   dialogOpen.value = true
 }
 
 function openEdit(d: AdminDestination) {
   editing.value = d
-  formError.value = ''
-  Object.assign(form, {
-    name: d.name,
-    slug: d.slug,
-    type: d.type,
-    parentId: d.parentId,
-    isDomestic: d.isDomestic,
-    description: d.description ?? '',
-    coverMediaId: d.coverMediaId,
-    rank: d.rank
-  })
   dialogOpen.value = true
-}
-
-// 選項值一律用字串：Reka UI 的 Select 對空字串／null 會直接拋錯，
-// 統一成字串最不容易再踩到（送出前轉回數字）。
-const parentOptions = computed(() => countries.value.map(c => ({ label: c.name, value: String(c.id) })))
-
-const parentSelect = computed({
-  get: () => (form.parentId === null ? undefined : String(form.parentId)),
-  set: (value: string | undefined) => { form.parentId = value ? Number(value) : null }
-})
-
-async function submit() {
-  saving.value = true
-  formError.value = ''
-  try {
-    if (editing.value) {
-      // type 不開放修改：國家改成城市會讓底下的城市與行程關聯失去意義
-      await $fetch(`/api/admin/destinations/${editing.value.id}`, {
-        method: 'PATCH',
-        body: {
-          name: form.name,
-          slug: form.slug,
-          ...(form.type === 'city' ? { parentId: form.parentId } : {}),
-          ...(form.type === 'country' ? { isDomestic: form.isDomestic } : {}),
-          description: form.description,
-          coverMediaId: form.coverMediaId,
-          rank: form.rank
-        }
-      })
-    } else {
-      await $fetch('/api/admin/destinations', {
-        method: 'POST',
-        body: {
-          name: form.name,
-          slug: form.slug || undefined,
-          type: form.type,
-          parentId: form.parentId,
-          isDomestic: form.isDomestic,
-          description: form.description,
-          rank: form.rank
-        }
-      })
-    }
-    dialogOpen.value = false
-    await refresh()
-  } catch (err) {
-    formError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '儲存失敗'
-  } finally {
-    saving.value = false
-  }
 }
 
 const deleteTarget = ref<AdminDestination | null>(null)
@@ -132,7 +52,7 @@ async function confirmDelete() {
     deleteTarget.value = null
     await refresh()
   } catch (err) {
-    deleteError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗'
+    deleteError.value = getErrorMessage(err, '刪除失敗')
   } finally {
     deleting.value = false
   }
@@ -247,54 +167,15 @@ function usageLabel(d: AdminDestination) {
       </p>
     </div>
 
-    <!-- 新增／編輯 -->
-    <UModal v-model:open="dialogOpen" :title="editing ? `編輯${form.type === 'country' ? '國家' : '城市'}` : `新增${form.type === 'country' ? '國家' : '城市'}`">
-      <template #body>
-        <div class="space-y-4">
-          <UFormField label="名稱" required>
-            <UInput v-model="form.name" class="w-full" placeholder="例如：日本" />
-          </UFormField>
-
-          <UFormField label="網址代稱（slug）" :help="editing ? '會影響前台網址，改了舊網址就失效' : '留空會自動產生，中文名稱建議手動填英文'">
-            <UInput v-model="form.slug" class="w-full" placeholder="japan" />
-          </UFormField>
-
-          <UFormField v-if="form.type === 'city'" label="所屬國家" required>
-            <USelect v-model="parentSelect" :items="parentOptions" class="w-full" />
-          </UFormField>
-
-          <UFormField v-if="form.type === 'country'" label="國內線" help="打開代表這個國家的行程算國內線，底下的城市自動跟著">
-            <USwitch v-model="form.isDomestic" />
-          </UFormField>
-
-          <UFormField label="介紹文" help="顯示在目的地頁。留空的話頁面會很單薄，對搜尋排名不利">
-            <UTextarea v-model="form.description" :rows="4" class="w-full" />
-          </UFormField>
-
-          <UFormField v-if="editing" label="封面圖">
-            <AdminCoverPicker v-model="form.coverMediaId" :library="library ?? []" />
-          </UFormField>
-
-          <UFormField label="排序" help="數字越小越前面">
-            <UInput v-model.number="form.rank" type="number" class="w-24" />
-          </UFormField>
-
-          <p v-if="formError" class="text-sm text-red-600">
-            {{ formError }}
-          </p>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="soft" :disabled="saving" @click="dialogOpen = false">
-            取消
-          </UButton>
-          <UButton color="primary" :loading="saving" @click="submit">
-            {{ editing ? '儲存' : '新增' }}
-          </UButton>
-        </div>
-      </template>
-    </UModal>
+    <AdminDestinationFormModal
+      v-model:open="dialogOpen"
+      :editing="editing"
+      :create-type="createType"
+      :create-parent-id="createParentId"
+      :countries="countries"
+      :library="library ?? []"
+      @saved="refresh"
+    />
 
     <AdminConfirmDialog v-model:open="deleteOpen" title="刪除目的地" :loading="deleting" @confirm="confirmDelete">
       <p class="text-sm text-gray-600">

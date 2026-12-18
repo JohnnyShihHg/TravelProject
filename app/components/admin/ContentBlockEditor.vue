@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ContentBlock, ContentBlockType, ContentSnippet, BlockData } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ tripId: number, blocks: ContentBlock[] }>()
 const emit = defineEmits<{ refresh: [] }>()
@@ -23,6 +24,11 @@ function snippetName(block: ContentBlock) {
 const expandedId = ref<number | null>(null)
 const drafts = reactive<Record<number, BlockData>>({})
 const saving = ref<number | null>(null)
+const actionError = ref('')
+
+function cloneBlockData<T>(data: T): T {
+  return JSON.parse(JSON.stringify(toRaw(data))) as T
+}
 
 function preview(block: ContentBlock) {
   if (block.type === 'richtext' || block.type === 'highlights') {
@@ -47,12 +53,13 @@ function toggleExpand(block: ContentBlock) {
     expandedId.value = null
     return
   }
-  drafts[block.id] = structuredClone(block.data)
+  drafts[block.id] = cloneBlockData(block.data)
   expandedId.value = block.id
 }
 
 async function saveBlock(block: ContentBlock) {
   saving.value = block.id
+  actionError.value = ''
   try {
     // 引用模式沒有「這個行程自己的版本」——編輯它就是編輯範本本身，
     // 存進 content_snippets 才會讓所有引用這個範本的行程一起更新。
@@ -63,6 +70,8 @@ async function saveBlock(block: ContentBlock) {
       await $fetch(`/api/admin/blocks/${block.id}`, { method: 'PATCH', body: { data: drafts[block.id] } })
     }
     emit('refresh')
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '儲存區塊失敗')
   } finally {
     saving.value = null
   }
@@ -72,10 +81,12 @@ async function saveBlock(block: ContentBlock) {
 const confirmOpen = ref(false)
 const confirming = ref(false)
 const confirmMessage = ref('')
+const confirmError = ref('')
 let confirmAction: (() => Promise<void>) | null = null
 
 function askConfirm(message: string, action: () => Promise<void>) {
   confirmMessage.value = message
+  confirmError.value = ''
   confirmAction = action
   confirmOpen.value = true
 }
@@ -83,10 +94,13 @@ function askConfirm(message: string, action: () => Promise<void>) {
 async function runConfirm() {
   if (!confirmAction) return
   confirming.value = true
+  confirmError.value = ''
   try {
     await confirmAction()
     confirmOpen.value = false
     confirmAction = null
+  } catch (err) {
+    confirmError.value = getErrorMessage(err, '刪除失敗')
   } finally {
     confirming.value = false
   }
@@ -107,8 +121,13 @@ async function move(block: ContentBlock, direction: -1 | 1) {
   const temp = ids[index]!
   ids[index] = ids[target]!
   ids[target] = temp
-  await $fetch(`/api/admin/trips/${props.tripId}/blocks/reorder`, { method: 'POST', body: { blockIds: ids } })
-  emit('refresh')
+  actionError.value = ''
+  try {
+    await $fetch(`/api/admin/trips/${props.tripId}/blocks/reorder`, { method: 'POST', body: { blockIds: ids } })
+    emit('refresh')
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '調整排序失敗')
+  }
 }
 
 async function saveAsSnippet(block: ContentBlock) {
@@ -122,29 +141,44 @@ async function saveAsSnippet(block: ContentBlock) {
     + '一般範本：插入後各自獨立，之後修改互不影響（適合每日行程骨架這類起手模板）。\n\n'
     + '按「確定」= 共用範本，按「取消」= 一般範本'
   )
-  await $fetch('/api/admin/snippets', {
-    method: 'POST',
-    body: { name: name.trim(), type: block.type, data: drafts[block.id] ?? block.data, mode: asReference ? 'reference' : 'copy' }
-  })
-  await refreshSnippets()
+  actionError.value = ''
+  try {
+    await $fetch('/api/admin/snippets', {
+      method: 'POST',
+      body: { name: name.trim(), type: block.type, data: drafts[block.id] ?? block.data, mode: asReference ? 'reference' : 'copy' }
+    })
+    await refreshSnippets()
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '另存範本失敗')
+  }
 }
 
 const addPanelOpen = ref(false)
 
 async function createBlock(type: ContentBlockType) {
-  const created = await $fetch<ContentBlock>(`/api/admin/trips/${props.tripId}/blocks`, { method: 'POST', body: { type } })
-  emit('refresh')
-  addPanelOpen.value = false
-  drafts[created.id] = structuredClone(created.data)
-  expandedId.value = created.id
+  actionError.value = ''
+  try {
+    const created = await $fetch<ContentBlock>(`/api/admin/trips/${props.tripId}/blocks`, { method: 'POST', body: { type } })
+    emit('refresh')
+    addPanelOpen.value = false
+    drafts[created.id] = cloneBlockData(created.data)
+    expandedId.value = created.id
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '新增區塊失敗')
+  }
 }
 
 const { data: snippets, refresh: refreshSnippets } = await useFetch<ContentSnippet[]>('/api/admin/snippets')
 
 async function insertSnippet(snippet: ContentSnippet) {
-  await $fetch(`/api/admin/trips/${props.tripId}/blocks/from-snippet`, { method: 'POST', body: { snippetId: snippet.id } })
-  emit('refresh')
-  addPanelOpen.value = false
+  actionError.value = ''
+  try {
+    await $fetch(`/api/admin/trips/${props.tripId}/blocks/from-snippet`, { method: 'POST', body: { snippetId: snippet.id } })
+    emit('refresh')
+    addPanelOpen.value = false
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '插入範本失敗')
+  }
 }
 
 function deleteSnippet(snippet: ContentSnippet) {
@@ -207,6 +241,10 @@ function deleteSnippet(snippet: ContentSnippet) {
       尚無任何內容區塊，點下方按鈕新增
     </p>
 
+    <p v-if="actionError" class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
+      {{ actionError }}
+    </p>
+
     <div class="rounded-lg border border-dashed border-gray-300 p-3">
       <UButton size="xs" color="neutral" variant="soft" @click="addPanelOpen = !addPanelOpen">
         ＋新增區塊
@@ -237,9 +275,15 @@ function deleteSnippet(snippet: ContentSnippet) {
 
     <AdminConfirmDialog
       v-model:open="confirmOpen"
-      :message="confirmMessage"
       :loading="confirming"
       @confirm="runConfirm"
-    />
+    >
+      <p class="text-sm text-gray-600">
+        {{ confirmMessage }}
+      </p>
+      <p v-if="confirmError" class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        {{ confirmError }}
+      </p>
+    </AdminConfirmDialog>
   </div>
 </template>

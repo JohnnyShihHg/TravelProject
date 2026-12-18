@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { DailyItineraryBlockData, DailyItineraryDay, DailyItineraryItem, SpotCardItem } from '~/types/trip'
+import { uploadResizedMedia } from '~/utils/media-upload'
+import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ modelValue: DailyItineraryBlockData }>()
 const emit = defineEmits<{ 'update:modelValue': [value: DailyItineraryBlockData] }>()
@@ -57,6 +59,8 @@ function move(index: number, direction: -1 | 1) {
 
 const cropDialogIndex = ref<number | null>(null)
 const cropFile = ref<File | null>(null)
+const uploadingIndex = ref<number | null>(null)
+const uploadError = ref('')
 
 function pickImage(index: number, e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
@@ -72,10 +76,16 @@ async function onCropped(file: File) {
   cropDialogIndex.value = null
   if (index === null) return
 
-  const formData = new FormData()
-  formData.append('file', file)
-  const uploaded = await $fetch<{ id: number }>('/api/admin/media', { method: 'POST', body: formData })
-  updateItem(index, { imageMediaId: uploaded.id })
+  uploadError.value = ''
+  uploadingIndex.value = index
+  try {
+    const { media } = await uploadResizedMedia(file)
+    updateItem(index, { imageMediaId: media.id })
+  } catch (err) {
+    uploadError.value = getErrorMessage(err, '上傳圖片失敗')
+  } finally {
+    uploadingIndex.value = null
+  }
 }
 </script>
 
@@ -124,7 +134,7 @@ async function onCropped(file: File) {
 
         <div class="mt-2 flex items-center gap-2">
           <label class="cursor-pointer">
-            <UButton size="xs" color="neutral" variant="soft" icon="i-lucide-image-plus" as="span">
+            <UButton size="xs" color="neutral" variant="soft" icon="i-lucide-image-plus" as="span" :loading="uploadingIndex === i">
               {{ item.imageMediaId ? '更換卡片圖片' : '上傳自訂圖片' }}
             </UButton>
             <input type="file" accept="image/*" class="hidden" @change="(e) => pickImage(i, e)">
@@ -139,6 +149,10 @@ async function onCropped(file: File) {
         </UButton>
       </div>
     </template>
+
+    <p v-if="uploadError" class="text-xs text-red-600">
+      {{ uploadError }}
+    </p>
 
     <UButton size="xs" color="neutral" variant="soft" @click="addDay">
       ＋新增一天

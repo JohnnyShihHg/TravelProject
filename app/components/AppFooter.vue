@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { Destination } from '~/types/trip'
+import { taiwanNowParts } from '#shared/utils/date.js'
+import { buildDestinationTree } from '~/utils/destinations'
 
-const year = new Date().getFullYear()
+const year = useState('footer-year', () => taiwanNowParts().year)
 
 const links = [
   { label: '首頁', to: '/' },
@@ -15,17 +17,10 @@ const links = [
 const { data: destinations } = await useFetch<Destination[]>('/api/destinations', { key: 'footer-destinations' })
 
 // API 只照 rank → 名稱排序，城市不會自動跟在所屬國家後面，
-// 所以在這裡依國家分組：國家照原順序，城市排在自己的國家底下
-const groupedDestinations = computed(() => {
-  const all = destinations.value ?? []
-  const countries = all.filter(d => d.type === 'country')
-  const countryIds = new Set(countries.map(c => c.id))
-  return [
-    ...countries.flatMap(c => [c, ...all.filter(d => d.type === 'city' && d.parentId === c.id)]),
-    // 沒有所屬國家的城市（資料不完整）放最後，不讓它消失
-    ...all.filter(d => d.type === 'city' && (d.parentId === null || !countryIds.has(d.parentId)))
-  ]
-})
+// 所以在這裡依國家分組：國家照原順序，城市排在自己的國家底下（孤立城市放最後）
+const groupedDestinations = computed(() =>
+  buildDestinationTree(destinations.value ?? [], { includeOrphans: true })
+)
 </script>
 
 <template>

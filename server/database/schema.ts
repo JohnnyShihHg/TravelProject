@@ -1,5 +1,10 @@
 import { sqliteTable, text, integer, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
+import { CONTENT_BLOCK_TYPES } from '#shared/utils/content-blocks'
+import type { ContentBlockType } from '#shared/types/trip'
+
+export { CONTENT_BLOCK_TYPES }
+export type { ContentBlockType }
 
 export const trips = sqliteTable('trips', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -131,8 +136,7 @@ export const batches = sqliteTable('batches', {
   createdAt: text('created_at').notNull().default(sql`(current_timestamp)`)
 })
 
-export const CONTENT_BLOCK_TYPES = ['richtext', 'highlights', 'flight', 'daily_itinerary'] as const
-export type ContentBlockType = typeof CONTENT_BLOCK_TYPES[number]
+// CONTENT_BLOCK_TYPES / ContentBlockType 定義在 shared/utils/content-blocks.ts 與 shared/types/trip.ts
 
 export const contentBlocks = sqliteTable('content_blocks', {
   id: integer('id').primaryKey({ autoIncrement: true }),

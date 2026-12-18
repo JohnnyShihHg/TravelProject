@@ -9,8 +9,8 @@
 // 用法：npm run db:verify
 
 import Database from 'better-sqlite3'
-import { readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, readdirSync, rmSync, existsSync, mkdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 
 const MIGRATIONS_DIR = 'server/database/migrations'
 const TMP_DB = '.data/.verify-migrations.sqlite'
@@ -26,6 +26,7 @@ function check(label, actual, expected) {
   }
 }
 
+mkdirSync(dirname(TMP_DB), { recursive: true })
 if (existsSync(TMP_DB)) rmSync(TMP_DB)
 const db = new Database(TMP_DB)
 db.pragma('foreign_keys = ON') // 與正式環境一致，才能抓到 cascade 問題

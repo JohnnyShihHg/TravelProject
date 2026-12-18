@@ -2,9 +2,10 @@ import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
 import { batches } from '../../../database/schema'
 import { pickBatchFields } from '../../../utils/batch-input'
+import { requirePositiveIntParam } from '../../../utils/request'
 
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
+  const id = requirePositiveIntParam(event, 'id')
   const db = getDB(event)
   const existing = await db.select().from(batches).where(eq(batches.id, id)).get()
   if (!existing) throw createError({ statusCode: 404, statusMessage: '找不到這個梯次' })

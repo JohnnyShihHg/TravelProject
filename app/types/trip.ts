@@ -1,3 +1,29 @@
+import type {
+  BlockData,
+  ContentBlockType,
+  DailyItineraryBlockData,
+  DailyItineraryDay,
+  DailyItineraryItem,
+  FlightBlockData,
+  FlightLeg,
+  MediaPlaceRef,
+  RichTextBlockData,
+  SpotCardItem
+} from '#shared/types/trip'
+
+export type {
+  BlockData,
+  ContentBlockType,
+  DailyItineraryBlockData,
+  DailyItineraryDay,
+  DailyItineraryItem,
+  FlightBlockData,
+  FlightLeg,
+  MediaPlaceRef,
+  RichTextBlockData,
+  SpotCardItem
+}
+
 // 首頁 Hero 底部四個入口，選了之後在下方展開對應區塊
 export type HeroChoice = 'domestic' | 'overseas' | 'flight' | 'theme'
 
@@ -117,13 +143,6 @@ export interface TripImage {
   url: string
 }
 
-/** 照片掛到的地點／景點 */
-export interface MediaPlaceRef {
-  id: number
-  slug: string
-  name: string
-}
-
 /** 後台媒體庫的一張照片，帶上它掛了哪些地點與景點 */
 export interface MediaLibraryItem {
   id: number
@@ -161,59 +180,6 @@ export interface TripSummary {
   /** destinations 裡 isPrimary 的那一筆，麵包屑用 */
   primaryDestination: TripDestination | null
 }
-
-export type ContentBlockType = 'richtext' | 'highlights' | 'flight' | 'daily_itinerary'
-
-export interface RichTextBlockData {
-  html: string
-}
-
-export interface FlightLeg {
-  label: string
-  date: string
-  airline: string
-  fromCode: string
-  fromName: string
-  toCode: string
-  toName: string
-  departTime: string
-  arriveTime: string
-  duration: string
-}
-
-export interface FlightBlockData {
-  legs: FlightLeg[]
-}
-
-export interface DailyItineraryDay {
-  kind: 'day'
-  day: number
-  title: string
-  html: string
-  meals: { breakfast: string, lunch: string, dinner: string }
-  hotel: string
-}
-
-/** 插在天數之間的景點小卡。caption/imageMediaId 沒填就用 spot 自己的介紹／封面圖當預設值 */
-export interface SpotCardItem {
-  kind: 'spotCard'
-  id: string
-  spotId: number
-  caption?: string
-  imageMediaId?: number
-  /** 以下只在後端組出 TripDetail 回應時才會補上，不是儲存進 D1 的欄位 */
-  spot?: { slug: string, name: string, description: string | null, coverImageUrl: string | null }
-  /** imageMediaId 覆寫後解析出來的實際網址；沒有覆寫就是 undefined，前台退回 spot.coverImageUrl */
-  imageUrl?: string
-}
-
-export type DailyItineraryItem = DailyItineraryDay | SpotCardItem
-
-export interface DailyItineraryBlockData {
-  items: DailyItineraryItem[]
-}
-
-export type BlockData = RichTextBlockData | FlightBlockData | DailyItineraryBlockData
 
 export interface ContentBlock {
   id: number
@@ -266,4 +232,54 @@ export interface HeroContent {
   /** 同一張圖的 media id，後台存回去時要用（前台不需要） */
   ogMediaId: number | null
   images: HeroImage[]
+}
+
+/** 後台主題標籤清單 */
+export interface AdminTag {
+  id: number
+  slug: string
+  name: string
+  tripCount: number
+}
+
+/** 後台聯絡表單留言 */
+export interface ContactRow {
+  id: number
+  name: string
+  phone: string | null
+  email: string | null
+  message: string
+  isRead: boolean
+  createdAt: string
+  interestedTripTitle: string | null
+}
+
+/** 後台 PDF 匯入列表項目 */
+export interface ImportListItem {
+  id: number
+  code: string
+  sourceName: string
+  createdBy: string
+  createdAt: string
+  tripId: number | null
+  tripTitle: string | null
+  tripStatus: 'draft' | 'published' | null
+  imageCount: number
+}
+
+/** 後台 PDF 匯入作業詳情 */
+export interface ImportDetail {
+  existing?: boolean
+  code: string
+  sourceName: string
+  tripId: number | null
+  images: { mediaId: number, url: string, page: number | null }[]
+  content: { pageCount: number } | null
+  trip: { id: number, slug: string, title: string, status: string } | null
+}
+
+/** 編輯器插入圖片面板用的精簡媒體項目 */
+export interface MediaItem {
+  id: number
+  url: string
 }

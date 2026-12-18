@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { MediaLibraryItem, AdminDestination, AdminSpot } from '~/types/trip'
+import { buildDestinationOptions, buildDestinationTree } from '~/utils/destinations'
+import { uploadResizedMedia } from '~/utils/media-upload'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '圖片庫' })
@@ -9,12 +12,7 @@ const { data: destinations } = await useFetch<AdminDestination[]>('/api/admin/de
 const { data: spots } = await useFetch<AdminSpot[]>('/api/admin/spots')
 
 // 國家在前、城市跟著它，跟其他頁面一致
-const destinationTree = computed(() => {
-  const all = destinations.value ?? []
-  return all
-    .filter(d => d.type === 'country')
-    .flatMap(country => [country, ...all.filter(c => c.parentId === country.id)])
-})
+const destinationTree = computed(() => buildDestinationTree(destinations.value ?? []))
 
 // ALL / UNTAGGED 是哨兵值：Reka UI 的 Select 不接受空字串當選項值
 // （空字串保留給「清除選取」），用 '' 會在客戶端渲染時整頁噴 500。
@@ -25,13 +23,7 @@ const filterSlug = ref(ALL)
 const filterOptions = computed(() => [
   { label: '全部照片', value: ALL },
   { label: '未標記地點', value: UNTAGGED },
-  // 城市顯示成「日本 › 京都」，避免同名城市分不清楚屬於哪個國家
-  ...destinationTree.value.map(d => ({
-    label: d.parentId
-      ? `${(destinations.value ?? []).find(p => p.id === d.parentId)?.name ?? ''} › ${d.name}`
-      : d.name,
-    value: d.slug
-  }))
+  ...buildDestinationOptions(destinations.value ?? [], { getValue: d => d.slug })
 ])
 
 const filtered = computed(() => {
@@ -62,20 +54,13 @@ async function onFileSelected(e: Event) {
     for (const [index, file] of list.entries()) {
       uploadProgress.value = `處理中 ${index + 1} / ${list.length}：${file.name}`
       try {
-        // 先在瀏覽器縮到 1600px —— 手機原檔動輒好幾 MB，直接送會讓 Worker 資源超限
-        // （實測約 8MB 就會 1102），而且伺服器端本來就會縮，傳原檔是白費工
-        const { file: toUpload, originalBytes, finalBytes, resized } = await resizeImageForUpload(file)
-        if (resized) savedBytes += originalBytes - finalBytes
-
-        const form = new FormData()
-        form.append('file', toUpload, (toUpload as File).name ?? file.name)
         // 上傳時自動套用目前篩選的地點，省去事後再標記
         const dest = destinationTree.value.find(d => d.slug === filterSlug.value)
-        if (dest) form.append('destinationIds', String(dest.id))
-        await $fetch('/api/admin/media', { method: 'POST', body: form })
+        const { resize } = await uploadResizedMedia(file, dest ? { destinationIds: dest.id } : undefined)
+        if (resize.resized) savedBytes += resize.originalBytes - resize.finalBytes
       } catch (err) {
         // 單張失敗不要中斷整批 —— 選 20 張時不該因為第 3 張壞掉就全部停下
-        const msg = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '上傳失敗'
+        const msg = getErrorMessage(err, '上傳失敗')
         failed.push(`${file.name}（${msg}）`)
       }
     }
@@ -96,37 +81,10 @@ async function onFileSelected(e: Event) {
 // 編輯關聯
 const editing = ref<MediaLibraryItem | null>(null)
 const editOpen = ref(false)
-const selectedDestinationIds = ref<number[]>([])
-const selectedSpotIds = ref<number[]>([])
-const savingLinks = ref(false)
 
 function openEdit(item: MediaLibraryItem) {
   editing.value = item
-  selectedDestinationIds.value = item.destinations.map(d => d.id)
-  selectedSpotIds.value = item.spots.map(s => s.id)
   editOpen.value = true
-}
-
-// 模板裡的 ref 會自動解包，所以這裡收到的是陣列本身而不是 ref
-function toggle(list: number[], id: number) {
-  const index = list.indexOf(id)
-  if (index === -1) list.push(id)
-  else list.splice(index, 1)
-}
-
-async function saveLinks() {
-  if (!editing.value) return
-  savingLinks.value = true
-  try {
-    await $fetch(`/api/admin/media/${editing.value.id}`, {
-      method: 'PATCH',
-      body: { destinationIds: [...selectedDestinationIds.value], spotIds: [...selectedSpotIds.value] }
-    })
-    editOpen.value = false
-    await refresh()
-  } finally {
-    savingLinks.value = false
-  }
 }
 
 const deleteTarget = ref<MediaLibraryItem | null>(null)
@@ -150,7 +108,7 @@ async function confirmDelete() {
     deleteTarget.value = null
     await refresh()
   } catch (err) {
-    deleteError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗'
+    deleteError.value = getErrorMessage(err, '刪除失敗')
   } finally {
     deleting.value = false
   }
@@ -238,61 +196,13 @@ const untaggedCount = computed(() =>
       </p>
     </div>
 
-    <UModal v-model:open="editOpen" title="標記地點與景點">
-      <template #body>
-        <div class="space-y-5">
-          <div v-if="editing" class="h-32 overflow-hidden rounded-lg bg-gray-50">
-            <AppImage :src="editing.url" :width="800" alt="" class="size-full object-contain" />
-          </div>
-
-          <UFormField label="地點" help="掛上之後，該地點頁的相關照片會自動出現這張">
-            <div class="space-y-1">
-              <label
-                v-for="d in destinationTree"
-                :key="d.id"
-                class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-gray-50"
-                :class="d.type === 'city' ? 'ml-5' : ''"
-              >
-                <input
-                  type="checkbox"
-                  class="size-4 shrink-0"
-                  :checked="selectedDestinationIds.includes(d.id)"
-                  @change="toggle(selectedDestinationIds, d.id)"
-                >
-                {{ d.name }}
-              </label>
-            </div>
-          </UFormField>
-
-          <UFormField label="景點">
-            <div class="flex flex-wrap gap-2">
-              <button
-                v-for="s in spots ?? []"
-                :key="s.id"
-                type="button"
-                class="rounded-full border px-3 py-1 text-xs transition-colors"
-                :class="selectedSpotIds.includes(s.id)
-                  ? 'border-primary bg-primary text-white'
-                  : 'border-gray-200 text-gray-600 hover:border-primary hover:text-primary'"
-                @click="toggle(selectedSpotIds, s.id)"
-              >
-                {{ s.name }}
-              </button>
-            </div>
-          </UFormField>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="soft" :disabled="savingLinks" @click="editOpen = false">
-            取消
-          </UButton>
-          <UButton color="primary" :loading="savingLinks" @click="saveLinks">
-            儲存
-          </UButton>
-        </div>
-      </template>
-    </UModal>
+    <AdminMediaLinkModal
+      v-model:open="editOpen"
+      :item="editing"
+      :destination-tree="destinationTree"
+      :spots="spots ?? []"
+      @saved="refresh"
+    />
 
     <AdminConfirmDialog v-model:open="deleteOpen" title="刪除照片" :loading="deleting" @confirm="confirmDelete">
       <p class="text-sm text-gray-600">

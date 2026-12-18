@@ -1,9 +1,32 @@
 import { getCloudflareMediaEnv, getOrCreateDerivative, getOrCreateOgDerivative, readLocalUpload } from '../../utils/media'
 import { isDerivativeWidth } from '#shared/utils/image-sizes'
 
+function validateMediaKey(rawKey: string | undefined): string {
+  if (!rawKey) throw createError({ statusCode: 400, statusMessage: 'Missing key' })
+
+  let decodedKey: string
+  try {
+    decodedKey = decodeURIComponent(rawKey)
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid key' })
+  }
+
+  const hasUnsafeChars = (s: string) =>
+    s.includes('\0')
+    || s.includes('\\')
+    || s.includes('..')
+    || s.startsWith('/')
+    || s.split('/').some(seg => seg === '' || seg === '.' || seg === '..')
+
+  if (hasUnsafeChars(rawKey) || hasUnsafeChars(decodedKey) || decodedKey.toLowerCase().endsWith('.sqlite')) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid key' })
+  }
+
+  return decodedKey
+}
+
 export default defineEventHandler(async (event) => {
-  const key = getRouterParam(event, 'key')
-  if (!key) throw createError({ statusCode: 400, statusMessage: 'Missing key' })
+  const key = validateMediaKey(getRouterParam(event, 'key'))
 
   const query = getQuery(event)
 

@@ -1,10 +1,6 @@
 <script setup lang="ts">
-interface AdminTag {
-  id: number
-  slug: string
-  name: string
-  tripCount: number
-}
+import type { AdminTag } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '主題標籤' })
@@ -25,7 +21,7 @@ async function createTag() {
     newName.value = ''
     await refresh()
   } catch (err) {
-    createError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '新增失敗'
+    createError.value = getErrorMessage(err, '新增失敗')
   } finally {
     creating.value = false
   }
@@ -55,7 +51,7 @@ async function saveEdit(tag: AdminTag) {
     editingId.value = null
     await refresh()
   } catch (err) {
-    rowError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '儲存失敗'
+    rowError.value = getErrorMessage(err, '儲存失敗')
   } finally {
     savingId.value = null
   }
@@ -82,7 +78,7 @@ async function confirmDelete() {
     deleteTarget.value = null
     await refresh()
   } catch (err) {
-    deleteError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗'
+    deleteError.value = getErrorMessage(err, '刪除失敗')
   } finally {
     deleting.value = false
   }

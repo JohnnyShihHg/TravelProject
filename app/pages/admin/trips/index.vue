@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TripSummary } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '行程管理' })
@@ -39,12 +40,16 @@ const sortedTrips = computed(() => {
 
 // 樂觀更新：開關與星星都會即時反白，避免等 refresh 造成延遲感
 const busyIds = ref<Set<number>>(new Set())
+const actionError = ref('')
 
 async function patchTrip(trip: TripSummary, body: Record<string, unknown>) {
+  actionError.value = ''
   busyIds.value = new Set(busyIds.value).add(trip.id)
   try {
     await $fetch(`/api/admin/trips/${trip.id}`, { method: 'PATCH', body })
     await refresh()
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '更新行程失敗')
   } finally {
     const next = new Set(busyIds.value)
     next.delete(trip.id)
@@ -64,20 +69,25 @@ function toggleFeatured(trip: TripSummary) {
 const deleteTarget = ref<TripSummary | null>(null)
 const deleteOpen = ref(false)
 const deleting = ref(false)
+const deleteError = ref('')
 
 function askDelete(trip: TripSummary) {
   deleteTarget.value = trip
+  deleteError.value = ''
   deleteOpen.value = true
 }
 
 async function confirmDelete() {
   if (!deleteTarget.value) return
   deleting.value = true
+  deleteError.value = ''
   try {
     await $fetch(`/api/admin/trips/${deleteTarget.value.id}`, { method: 'DELETE' })
     await refresh()
     deleteOpen.value = false
     deleteTarget.value = null
+  } catch (err) {
+    deleteError.value = getErrorMessage(err, '刪除行程失敗')
   } finally {
     deleting.value = false
   }
@@ -121,6 +131,9 @@ async function confirmDelete() {
       </div>
       <p class="mt-1 text-xs text-gray-400">
         啟用中的行程固定排在前面
+      </p>
+      <p v-if="actionError" class="mt-2 text-xs text-red-600">
+        {{ actionError }}
       </p>
 
       <!-- 手機寬度：卡片向下堆疊 -->
@@ -243,6 +256,9 @@ async function confirmDelete() {
       <p class="text-sm text-gray-600">
         確定要刪除「<span class="font-medium text-gray-900">{{ deleteTarget?.title }}</span>」嗎？
         相關的出團梯次與內容區塊會一併刪除，且無法復原。
+      </p>
+      <p v-if="deleteError" class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        {{ deleteError }}
       </p>
     </AdminConfirmDialog>
   </div>

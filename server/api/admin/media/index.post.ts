@@ -1,6 +1,7 @@
+import { MAX_UPLOAD_BYTES } from '#shared/utils/media-constants.js'
 import { getDB } from '../../../utils/db'
 import { media } from '../../../database/schema'
-import { storeUploadedImage, sniffImageType, MAX_UPLOAD_BYTES } from '../../../utils/media'
+import { storeUploadedImage, sniffImageType } from '../../../utils/media'
 import { setMediaLinks } from '../../../utils/media-links'
 
 export default defineEventHandler(async (event) => {

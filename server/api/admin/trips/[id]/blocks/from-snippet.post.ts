@@ -1,18 +1,27 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../../utils/db'
-import { contentBlocks, contentSnippets } from '../../../../../database/schema'
+import { contentBlocks, contentSnippets, trips } from '../../../../../database/schema'
 import { defaultBlockData } from '../../../../../utils/content-blocks'
+import { requirePositiveIntParam } from '../../../../../utils/request'
 
 interface FromSnippetBody {
   snippetId: number
 }
 
 export default defineEventHandler(async (event) => {
-  const tripId = Number(getRouterParam(event, 'id'))
-  const body = await readBody<FromSnippetBody>(event)
+  const tripId = requirePositiveIntParam(event, 'id')
+  const body = await readBody<Partial<FromSnippetBody>>(event)
+  if (!Number.isInteger(body?.snippetId) || (body.snippetId as number) <= 0) {
+    throw createError({ statusCode: 400, statusMessage: '無效的範本 id' })
+  }
+  const snippetId = body.snippetId as number
 
   const db = getDB(event)
-  const snippet = await db.select().from(contentSnippets).where(eq(contentSnippets.id, body.snippetId)).get()
+  const [trip, snippet] = await Promise.all([
+    db.select({ id: trips.id }).from(trips).where(eq(trips.id, tripId)).get(),
+    db.select().from(contentSnippets).where(eq(contentSnippets.id, snippetId)).get()
+  ])
+  if (!trip) throw createError({ statusCode: 404, statusMessage: '找不到行程' })
   if (!snippet) throw createError({ statusCode: 404, statusMessage: '找不到範本' })
 
   const existingBlocks = await db.select().from(contentBlocks).where(eq(contentBlocks.tripId, tripId)).all()

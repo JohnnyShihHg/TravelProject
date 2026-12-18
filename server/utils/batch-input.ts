@@ -1,4 +1,4 @@
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+import { isValidIsoDate } from '#shared/utils/date.js'
 
 export interface BatchFields {
   departureDate?: string
@@ -12,7 +12,7 @@ export interface BatchFields {
 
 /**
  * 梯次的新增與修改共用的檢查：只取認得的欄位（不能順便改 tripId 之類的欄位），
- * 日期必須是 YYYY-MM-DD，回程不能早於出發。
+ * 日期必須是有效的 YYYY-MM-DD，回程不能早於出發。
  * `current` 是修改前的資料，用來檢查只改其中一個日期時的前後順序。
  */
 export function pickBatchFields(body: unknown, current?: { departureDate: string, returnDate: string }): BatchFields {
@@ -21,8 +21,8 @@ export function pickBatchFields(body: unknown, current?: { departureDate: string
 
   for (const f of ['departureDate', 'returnDate'] as const) {
     if (b[f] === undefined) continue
-    if (typeof b[f] !== 'string' || !DATE_RE.test(b[f])) {
-      throw createError({ statusCode: 400, statusMessage: `${f === 'departureDate' ? '出發' : '回程'}日期格式必須是 YYYY-MM-DD` })
+    if (!isValidIsoDate(b[f])) {
+      throw createError({ statusCode: 400, statusMessage: `${f === 'departureDate' ? '出發' : '回程'}日期格式必須是有效的 YYYY-MM-DD 日期` })
     }
     out[f] = b[f]
   }

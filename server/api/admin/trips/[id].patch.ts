@@ -3,6 +3,7 @@ import { getDB } from '../../../utils/db'
 import { trips, tripTags, tags } from '../../../database/schema'
 import { enrichTripDetail } from '../../../utils/trips'
 import { setTripDestinations, setTripSpots } from '../../../utils/places'
+import { assertValidSlug, requirePositiveIntParam } from '../../../utils/request'
 
 interface UpdateTripBody {
   slug?: string
@@ -23,8 +24,8 @@ interface UpdateTripBody {
 }
 
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
-  const body = await readBody<UpdateTripBody>(event)
+  const id = requirePositiveIntParam(event, 'id')
+  const body = (await readBody<UpdateTripBody>(event)) ?? {}
 
   const db = getDB(event)
   const existing = await db.select().from(trips).where(eq(trips.id, id)).get()
@@ -32,22 +33,38 @@ export default defineEventHandler(async (event) => {
 
   const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() }
   if (body.slug !== undefined) {
-    const next = body.slug.trim()
-    if (!next) throw createError({ statusCode: 400, statusMessage: '網址代稱不能留空' })
     // 只允許小寫英數與連字號——這是修中文 slug 壞資料（例如「北江」）的入口，不能再放中文進來
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(next)) {
-      throw createError({ statusCode: 400, statusMessage: '網址代稱只能用小寫英文、數字與連字號' })
-    }
+    const next = assertValidSlug(body.slug, '網址代稱')
     if (next !== existing.slug) {
       const dup = await db.select({ id: trips.id }).from(trips).where(eq(trips.slug, next)).get()
       if (dup) throw createError({ statusCode: 409, statusMessage: '這個網址代稱已經被使用' })
       updates.slug = next
     }
   }
-  if (body.title !== undefined) updates.title = body.title.trim()
-  if (body.summary !== undefined) updates.summary = body.summary
-  if (body.days !== undefined) updates.days = body.days
-  if (body.status !== undefined) updates.status = body.status
+  if (body.title !== undefined) {
+    if (typeof body.title !== 'string' || !body.title.trim()) {
+      throw createError({ statusCode: 400, statusMessage: '行程標題不能留空' })
+    }
+    updates.title = body.title.trim()
+  }
+  if (body.summary !== undefined) {
+    if (typeof body.summary !== 'string') {
+      throw createError({ statusCode: 400, statusMessage: '簡介必須是文字' })
+    }
+    updates.summary = body.summary
+  }
+  if (body.days !== undefined) {
+    if (!Number.isInteger(body.days) || body.days < 1) {
+      throw createError({ statusCode: 400, statusMessage: '天數必須是正整數' })
+    }
+    updates.days = body.days
+  }
+  if (body.status !== undefined) {
+    if (body.status !== 'draft' && body.status !== 'published') {
+      throw createError({ statusCode: 400, statusMessage: '不支援的行程狀態' })
+    }
+    updates.status = body.status
+  }
   if (body.isFeatured !== undefined) updates.isFeatured = body.isFeatured
   // 空字串等同「不顯示標籤」，統一存成 null
   if (body.badge !== undefined) updates.badge = body.badge?.trim() || null

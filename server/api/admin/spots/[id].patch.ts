@@ -1,6 +1,7 @@
 import { eq, and, ne } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
 import { spots, destinations, media } from '../../../database/schema'
+import { assertValidSlug, requirePositiveIntParam } from '../../../utils/request'
 
 interface UpdateSpotBody {
   name?: string
@@ -15,8 +16,8 @@ interface UpdateSpotBody {
 }
 
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
-  const body = await readBody<UpdateSpotBody>(event)
+  const id = requirePositiveIntParam(event, 'id')
+  const body = (await readBody<UpdateSpotBody>(event)) ?? {}
 
   const db = getDB(event)
   const existing = await db.select().from(spots).where(eq(spots.id, id)).get()
@@ -31,8 +32,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (body.slug !== undefined) {
-    const slug = body.slug.trim()
-    if (!slug) throw createError({ statusCode: 400, statusMessage: 'slug 不能空白' })
+    const slug = assertValidSlug(body.slug, 'slug')
     const taken = await db.select({ id: spots.id }).from(spots)
       .where(and(eq(spots.slug, slug), ne(spots.id, id))).get()
     if (taken) throw createError({ statusCode: 409, statusMessage: '這個 slug 已經被使用' })

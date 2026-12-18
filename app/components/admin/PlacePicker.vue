@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { AdminDestination, AdminSpot } from '~/types/trip'
+import { buildDestinationOptions, buildDestinationTree, groupDestinationsByCountry } from '~/utils/destinations'
+import { getErrorMessage } from '~/utils/error'
 
 // 地點是多選，但麵包屑只能有一條路徑，所以另外記哪一個是主要地點。
 // 呼叫端送出時要把主要地點排在陣列第一個 —— API 是用順序判斷的。
@@ -11,37 +13,36 @@ const { data: allDestinations, refresh: refreshDestinations } = await useFetch<A
 const { data: allSpots, refresh: refreshSpots } = await useFetch<AdminSpot[]>('/api/admin/spots')
 
 // 國家在前、底下的城市跟著它，跟側邊欄一樣用縮排表達層級
-const destinationTree = computed(() => {
-  const all = allDestinations.value ?? []
-  return all
-    .filter(d => d.type === 'country')
-    .flatMap(country => [country, ...all.filter(c => c.parentId === country.id)])
-})
+const destinationTree = computed(() => buildDestinationTree(allDestinations.value ?? []))
 
 const countryOptions = computed(() =>
-  (allDestinations.value ?? []).filter(d => d.type === 'country').map(c => ({ label: c.name, value: c.id }))
+  groupDestinationsByCountry(allDestinations.value ?? []).countries.map(c => ({ label: c.name, value: c.id }))
+)
+
+const spotDestinationOptions = computed(() =>
+  buildDestinationOptions(allDestinations.value ?? [], { getValue: d => d.id })
 )
 
 function toggleDestination(destinationId: number) {
   const list = selectedDestinationIds.value
-  const index = list.indexOf(destinationId)
-  if (index === -1) {
-    list.push(destinationId)
+  if (!list.includes(destinationId)) {
+    selectedDestinationIds.value = [...list, destinationId]
     // 第一個被選的地點自動成為主要地點，省去多一次點擊
     if (primaryDestinationId.value === null) primaryDestinationId.value = destinationId
   } else {
-    list.splice(index, 1)
+    const next = list.filter(id => id !== destinationId)
+    selectedDestinationIds.value = next
     if (primaryDestinationId.value === destinationId) {
-      primaryDestinationId.value = list[0] ?? null
+      primaryDestinationId.value = next[0] ?? null
     }
   }
 }
 
 function toggleSpot(spotId: number) {
   const list = selectedSpotIds.value
-  const index = list.indexOf(spotId)
-  if (index === -1) list.push(spotId)
-  else list.splice(index, 1)
+  selectedSpotIds.value = list.includes(spotId)
+    ? list.filter(id => id !== spotId)
+    : [...list, spotId]
 }
 
 // 就地新增地點：國內/國外分類（isDomestic）影響行程分類，值得使用者到「目的地」頁
@@ -72,12 +73,12 @@ async function createDestination() {
       }
     })
     await refreshDestinations()
-    selectedDestinationIds.value.push(destination.id)
+    selectedDestinationIds.value = [...selectedDestinationIds.value, destination.id]
     if (primaryDestinationId.value === null) primaryDestinationId.value = destination.id
     newDestinationName.value = ''
     newDestinationParentId.value = undefined
   } catch (err) {
-    destinationError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '新增失敗'
+    destinationError.value = getErrorMessage(err, '新增失敗')
   } finally {
     creatingDestination.value = false
   }
@@ -100,11 +101,11 @@ async function createSpot() {
       body: { name, destinationId: newSpotDestinationId.value }
     })
     await refreshSpots()
-    selectedSpotIds.value.push(spot.id)
+    selectedSpotIds.value = [...selectedSpotIds.value, spot.id]
     newSpotName.value = ''
     newSpotDestinationId.value = undefined
   } catch (err) {
-    spotError.value = (err as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '新增失敗'
+    spotError.value = getErrorMessage(err, '新增失敗')
   } finally {
     creatingSpot.value = false
   }
@@ -198,7 +199,7 @@ async function createSpot() {
       <div class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-gray-200 p-3">
         <USelect
           v-model="newSpotDestinationId"
-          :items="destinationTree.map(d => ({ label: d.name, value: d.id }))"
+          :items="spotDestinationOptions"
           placeholder="所在地（選填）"
           size="xs"
           class="w-32"

@@ -1,4 +1,4 @@
-import { eq, asc, inArray, like } from 'drizzle-orm'
+import { eq, asc, inArray } from 'drizzle-orm'
 import type { DB } from './db'
 import {
   tripImports, tripImportMedia, media, trips, tripImages, destinations, spots,
@@ -83,15 +83,55 @@ export function parseImportContent(input: unknown): ImportContent | null {
   }
 }
 
+function markUsedInBlockData(raw: string, candidates: { id: number, r2Key: string }[], used: Set<number>) {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    for (const m of candidates) {
+      if (!used.has(m.id) && raw.includes(m.r2Key)) used.add(m.id)
+    }
+    return
+  }
+  if (!parsed || typeof parsed !== 'object') return
+  const obj = parsed as Record<string, unknown>
+  const htmls: string[] = []
+  if (typeof obj.html === 'string') htmls.push(obj.html)
+  if (Array.isArray(obj.items)) {
+    for (const item of obj.items) {
+      if (!item || typeof item !== 'object') continue
+      const it = item as Record<string, unknown>
+      if (it.kind === 'spotCard' && typeof it.imageMediaId === 'number' && Number.isInteger(it.imageMediaId)) {
+        used.add(it.imageMediaId)
+      }
+      if (typeof it.html === 'string') htmls.push(it.html)
+    }
+  }
+  if (Array.isArray(obj.days)) {
+    for (const d of obj.days) {
+      if (d && typeof d === 'object' && typeof (d as Record<string, unknown>).html === 'string') {
+        htmls.push((d as Record<string, unknown>).html as string)
+      }
+    }
+  }
+  if (htmls.length > 0) {
+    const joined = htmls.join('\n')
+    for (const m of candidates) {
+      if (!used.has(m.id) && joined.includes(m.r2Key)) used.add(m.id)
+    }
+  }
+}
+
 /**
  * 從一批圖片中找出「網站上沒有任何地方在用」的那些。
- * 除了有外鍵的地方（行程相簿、封面、景點／地點相簿、hero），
- * 富文本內文與範本裡的 <img> 只存網址字串，所以用檔名（r2Key）搜尋區塊內容。
+ * 除了有外鍵的地方（行程相簿、封面、景點／地點相簿、hero 與 OG 圖），
+ * 亦解析區塊與範本 JSON，精確比對 `spotCard.imageMediaId` 與內文 `<img>` 路徑（r2Key）。
  */
 export async function findUnusedMedia(db: DB, ids: number[]) {
   if (!ids.length) return []
   const rows = await db.select({ id: media.id, r2Key: media.r2Key, url: media.url })
     .from(media).where(inArray(media.id, ids)).all()
+  if (!rows.length) return []
 
   const used = new Set<number>()
   const fkUsages = await Promise.all([
@@ -105,15 +145,16 @@ export async function findUnusedMedia(db: DB, ids: number[]) {
   ])
   for (const list of fkUsages) for (const r of list) if (r.id != null) used.add(r.id)
 
-  for (const m of rows) {
-    if (used.has(m.id)) continue
-    const pattern = `%${m.r2Key}%`
-    const [inBlock, inSnippet] = await Promise.all([
-      db.select({ id: contentBlocks.id }).from(contentBlocks).where(like(contentBlocks.data, pattern)).get(),
-      db.select({ id: contentSnippets.id }).from(contentSnippets).where(like(contentSnippets.data, pattern)).get()
+  const candidates = rows.filter(m => !used.has(m.id))
+  if (candidates.length > 0) {
+    const [blocks, snippets] = await Promise.all([
+      db.select({ data: contentBlocks.data }).from(contentBlocks).all(),
+      db.select({ data: contentSnippets.data }).from(contentSnippets).all()
     ])
-    if (inBlock || inSnippet) used.add(m.id)
+    for (const row of blocks) markUsedInBlockData(row.data, candidates, used)
+    for (const row of snippets) markUsedInBlockData(row.data, candidates, used)
   }
+
   return rows.filter(m => !used.has(m.id))
 }
 

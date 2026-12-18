@@ -1,12 +1,7 @@
 import { eq } from 'drizzle-orm'
+import type { MediaPlaceRef } from '#shared/types/trip'
 import type { DB } from './db'
 import { mediaDestinations, mediaSpots, destinations, spots, media } from '../database/schema'
-
-export interface MediaPlaceRef {
-  id: number
-  slug: string
-  name: string
-}
 
 /**
  * 替一批照片帶上它們掛了哪些地點／景點。

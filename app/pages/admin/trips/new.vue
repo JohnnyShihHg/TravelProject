@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TripTag } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '新增行程' })
@@ -26,16 +27,20 @@ const errorMessage = ref('')
 
 const newTagName = ref('')
 const creatingTag = ref(false)
+const tagError = ref('')
 
 async function createTag() {
   const name = newTagName.value.trim()
   if (!name) return
+  tagError.value = ''
   creatingTag.value = true
   try {
     const tag = await $fetch<TripTag>('/api/admin/tags', { method: 'POST', body: { name } })
     await refreshTags()
     if (!form.tagNames.includes(tag.name)) form.tagNames.push(tag.name)
     newTagName.value = ''
+  } catch (err) {
+    tagError.value = getErrorMessage(err, '新增標籤失敗')
   } finally {
     creatingTag.value = false
   }
@@ -56,7 +61,7 @@ async function create() {
     })
     router.push(`/admin/trips/${trip.id}`)
   } catch (e) {
-    errorMessage.value = (e as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '建立失敗'
+    errorMessage.value = getErrorMessage(e, '建立失敗')
   } finally {
     saving.value = false
   }
@@ -108,6 +113,9 @@ async function create() {
             ＋新增標籤
           </UButton>
         </div>
+        <p v-if="tagError" class="mt-2 text-xs text-red-600">
+          {{ tagError }}
+        </p>
       </UFormField>
       <p class="text-xs text-gray-400">
         建立後會進入編輯頁，行程內容（文字段落、行程亮點、參考航班、每日行程）在編輯頁用區塊新增。

@@ -16,12 +16,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { extractPdfFile } from './pdf-node.mjs'
 import { createSiteTools } from '../shared/mcp/tools.js'
+import { MAX_UPLOAD_BYTES } from '../shared/utils/media-constants.js'
 
 // stdio 的 stdout 是 MCP 協定專用，任何套件的 console.log 都改送 stderr，避免弄壞協定
 console.log = (...args) => console.error(...args)
 
 const SITE_URL = (process.env.TRAVEL_SITE_URL || 'http://localhost:3000').replace(/\/+$/, '')
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 // 與 server/utils/media.ts 一致
 
 function authHeaders() {
   const id = process.env.CF_ACCESS_CLIENT_ID

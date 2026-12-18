@@ -2,14 +2,14 @@ import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
 import { media } from '../../../../database/schema'
 import { cropStoredImage, type CropBox } from '../../../../utils/media'
+import { requirePositiveIntParam } from '../../../../utils/request'
 
 /**
  * 從媒體庫的一張圖裁出一塊，存成新圖片並回傳（原圖保留）。
  * body：{ x, y, width, height }，都是 0–1 的比例，左上角是 (0,0)。
  */
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
-  if (!Number.isInteger(id) || id <= 0) throw createError({ statusCode: 400, statusMessage: '圖片 id 不正確' })
+  const id = requirePositiveIntParam(event, 'id')
 
   const body = await readBody<Partial<CropBox>>(event)
   const box = {

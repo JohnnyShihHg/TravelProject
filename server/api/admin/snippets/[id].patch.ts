@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
 import { contentSnippets } from '../../../database/schema'
 import { sanitizeBlockData } from '../../../utils/sanitize-html-content'
+import { requirePositiveIntParam } from '../../../utils/request'
 
 interface UpdateSnippetBody {
   name?: string
@@ -12,8 +13,8 @@ interface UpdateSnippetBody {
 // 這支是 reference 模式真正的價值所在：改這裡，所有插入這個範本的行程會一起更新
 // （getTripBlocks 讀的是 content_snippets.data，不是各自存的那份）。
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
-  const body = await readBody<UpdateSnippetBody>(event)
+  const id = requirePositiveIntParam(event, 'id')
+  const body = (await readBody<UpdateSnippetBody>(event)) ?? {}
 
   const db = getDB(event)
   const existing = await db.select().from(contentSnippets).where(eq(contentSnippets.id, id)).get()

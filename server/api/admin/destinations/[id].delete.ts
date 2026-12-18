@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
 import { destinations, spots, tripDestinations } from '../../../database/schema'
+import { requirePositiveIntParam } from '../../../utils/request'
 
 // 刪除會連帶影響很多東西，而且外鍵是 CASCADE / SET NULL，出手就收不回來：
 //   trip_destinations → CASCADE（行程會失去地點，可能連麵包屑的主要地點都沒了）
@@ -8,7 +9,7 @@ import { destinations, spots, tripDestinations } from '../../../database/schema'
 //   子城市的 parent_id → SET NULL（城市變成孤兒）
 // 所以還被使用中就直接擋下並說明卡在哪裡，不做靜默的連鎖刪除。
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
+  const id = requirePositiveIntParam(event, 'id')
 
   const db = getDB(event)
   const existing = await db.select().from(destinations).where(eq(destinations.id, id)).get()

@@ -1,39 +1,38 @@
 <script setup lang="ts">
+import type { ContactRow } from '~/types/trip'
+import { getErrorMessage } from '~/utils/error'
+
 definePageMeta({ layout: 'admin' })
 useHead({ title: '聯絡表單留言' })
-
-interface ContactRow {
-  id: number
-  name: string
-  phone: string | null
-  email: string | null
-  message: string
-  isRead: boolean
-  createdAt: string
-  interestedTripTitle: string | null
-}
 
 const { data: contacts, refresh } = await useFetch<ContactRow[]>('/api/admin/contacts')
 
 const unreadCount = computed(() => (contacts.value ?? []).filter(c => !c.isRead).length)
 const busyId = ref<number | null>(null)
 const markingAll = ref(false)
+const actionError = ref('')
 
 async function toggleRead(c: ContactRow) {
+  actionError.value = ''
   busyId.value = c.id
   try {
     await $fetch(`/api/admin/contacts/${c.id}`, { method: 'PATCH', body: { isRead: !c.isRead } })
     await refresh()
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '更新狀態失敗')
   } finally {
     busyId.value = null
   }
 }
 
 async function markAllRead() {
+  actionError.value = ''
   markingAll.value = true
   try {
     await $fetch('/api/admin/contacts/read-all', { method: 'POST' })
     await refresh()
+  } catch (err) {
+    actionError.value = getErrorMessage(err, '操作失敗')
   } finally {
     markingAll.value = false
   }
@@ -62,6 +61,10 @@ async function markAllRead() {
         全部標為已讀
       </UButton>
     </div>
+
+    <p v-if="actionError" class="mt-3 text-sm text-red-600">
+      {{ actionError }}
+    </p>
 
     <div class="mt-6 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
       <div v-if="contacts?.length" class="space-y-3">

@@ -1,3 +1,5 @@
+import { MAX_IMAGE_EDGE } from '#shared/utils/media-constants.js'
+
 /**
  * 上傳前先在瀏覽器把照片縮小。
  *
@@ -14,8 +16,8 @@
  * 跟伺服器端 transform({ width: 1600, height: 1600, fit: 'scale-down' }) 一致，
  * 縮完剛好不用再縮。限制的是長邊，不是寬度——直式照片的長邊是高度，
  * 只縮寬度的話直式照片會留下遠比橫式照片多的像素（實測 3.84MP vs 1.71MP）。
+ * 常數值定義於 shared/utils/media-constants.js（MAX_IMAGE_EDGE = 1600）。
  */
-const MAX_EDGE = 1600
 
 /** 小於這個大小且尺寸本來就不大的檔案直接原樣送，不要多做一次有損重壓 */
 const SKIP_RESIZE_BYTES = 1024 * 1024
@@ -53,11 +55,11 @@ export async function resizeImageForUpload(file: File): Promise<ResizeResult> {
 
   try {
     const longEdge = Math.max(bitmap.width, bitmap.height)
-    if (file.size <= SKIP_RESIZE_BYTES && longEdge <= MAX_EDGE) {
+    if (file.size <= SKIP_RESIZE_BYTES && longEdge <= MAX_IMAGE_EDGE) {
       return { file, ...original }
     }
 
-    const scale = Math.min(1, MAX_EDGE / longEdge)
+    const scale = Math.min(1, MAX_IMAGE_EDGE / longEdge)
     const width = Math.round(bitmap.width * scale)
     const height = Math.round(bitmap.height * scale)
 

@@ -42,5 +42,12 @@ export default defineEventHandler(async (event) => {
     enableJsonResponse: true
   })
   await server.connect(transport)
-  return transport.handleRequest(toWebRequest(event))
+  const response = await transport.handleRequest(toWebRequest(event))
+  const headers = new Headers(response.headers)
+  headers.set('cache-control', 'no-store')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  })
 })

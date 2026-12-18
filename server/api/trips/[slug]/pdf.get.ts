@@ -1,5 +1,5 @@
-import type { BrowserWorker } from '@cloudflare/puppeteer'
 import { eq } from 'drizzle-orm'
+import { getCloudflareBindings } from '../../../utils/cloudflare'
 import { getDB } from '../../../utils/db'
 import { trips } from '../../../database/schema'
 
@@ -13,10 +13,6 @@ import { trips } from '../../../database/schema'
  * 或直接對已部署環境測試。
  */
 
-interface CloudflareEventContext {
-  context?: { cloudflare?: { env?: { BROWSER?: BrowserWorker } } }
-}
-
 export default defineEventHandler(async (event) => {
   const slug = getRouterParam(event, 'slug')
   if (!slug) throw createError({ statusCode: 400, statusMessage: 'Missing slug' })
@@ -27,7 +23,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Trip not found' })
   }
 
-  const browserBinding = (event as unknown as CloudflareEventContext)?.context?.cloudflare?.env?.BROWSER
+  const browserBinding = getCloudflareBindings(event)?.BROWSER
   if (!browserBinding) {
     throw createError({
       statusCode: 501,
@@ -48,14 +44,20 @@ export default defineEventHandler(async (event) => {
     // 頁面上的圖片多半是 loading="lazy"，無頭瀏覽器不會捲動，畫面外的圖不會載入，
     // 印出來會是空白 —— 先全部改成 eager 並等它們載完
     await page.evaluate(async () => {
-      const images = Array.from(document.images)
+      interface BrowserImage {
+        complete: boolean
+        loading: string
+        addEventListener(type: string, fn: () => void, opts?: { once: boolean }): void
+      }
+      const doc = (globalThis as unknown as { document: { images: ArrayLike<BrowserImage> } }).document
+      const images = Array.from(doc.images)
       for (const img of images) img.loading = 'eager'
-      const allLoaded = Promise.all(images.map(img => (img.complete ? null : new Promise((resolve) => {
+      const allLoaded = Promise.all(images.map(img => (img.complete ? null : new Promise<void>((resolve) => {
         img.addEventListener('load', resolve, { once: true })
         img.addEventListener('error', resolve, { once: true })
       }))))
       // 最多等 10 秒，單張圖卡住不該讓整個匯出失敗
-      await Promise.race([allLoaded, new Promise(resolve => setTimeout(resolve, 10_000))])
+      await Promise.race([allLoaded, new Promise<void>(resolve => setTimeout(resolve, 10_000))])
     })
     const pdf = await page.pdf({ format: 'A4', printBackground: true })
 

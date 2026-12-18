@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { TripSummary } from '~/types/trip'
+import type { ContactRow, TripSummary } from '~/types/trip'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: '儀表板' })
 
 const { data: trips } = await useFetch<TripSummary[]>('/api/admin/trips')
-const { data: contacts } = await useFetch<{ isRead: boolean }[]>('/api/admin/contacts')
+const { data: contacts } = await useFetch<ContactRow[]>('/api/admin/contacts')
 
 const publishedTrips = computed(() => trips.value?.filter(t => t.status === 'published') ?? [])
 const publishedCount = computed(() => publishedTrips.value.length)
@@ -26,7 +26,7 @@ const activeTrips = computed(() => [...publishedTrips.value].sort((a, b) => {
 
 function formatDate(date: string | undefined) {
   if (!date) return null
-  return new Date(date).toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric' })
+  return new Date(date).toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Taipei' })
 }
 
 // 每張卡片都連到對應的管理頁，數字本身就是入口

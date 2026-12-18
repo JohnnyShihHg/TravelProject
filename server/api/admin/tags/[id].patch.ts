@@ -1,6 +1,7 @@
 import { eq, and, ne } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
 import { tags } from '../../../database/schema'
+import { assertValidSlug, requirePositiveIntParam } from '../../../utils/request'
 
 interface UpdateTagBody {
   name?: string
@@ -8,8 +9,8 @@ interface UpdateTagBody {
 }
 
 export default defineEventHandler(async (event) => {
-  const id = Number(getRouterParam(event, 'id'))
-  const body = await readBody<UpdateTagBody>(event)
+  const id = requirePositiveIntParam(event, 'id')
+  const body = (await readBody<UpdateTagBody>(event)) ?? {}
 
   const db = getDB(event)
   const existing = await db.select().from(tags).where(eq(tags.id, id)).get()
@@ -27,8 +28,7 @@ export default defineEventHandler(async (event) => {
   }
 
   if (body.slug !== undefined) {
-    const slug = body.slug.trim()
-    if (!slug) throw createError({ statusCode: 400, statusMessage: 'slug 不能空白' })
+    const slug = assertValidSlug(body.slug, 'slug')
     const taken = await db.select({ id: tags.id }).from(tags)
       .where(and(eq(tags.slug, slug), ne(tags.id, id))).get()
     if (taken) throw createError({ statusCode: 409, statusMessage: '這個 slug 已經被使用' })

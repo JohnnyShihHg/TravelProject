@@ -7,9 +7,9 @@ const props = defineProps<{ data: DailyItineraryBlockData }>()
 type Row = { kind: 'day', key: string, day: DailyItineraryDay } | { kind: 'spots', key: string, cards: SpotCardItem[] }
 const rows = computed(() => {
   const result: Row[] = []
-  for (const item of props.data.items) {
+  for (const [i, item] of props.data.items.entries()) {
     if (item.kind === 'day') {
-      result.push({ kind: 'day', key: `day-${item.day}`, day: item })
+      result.push({ kind: 'day', key: `day-${item.day}-${i}`, day: item })
       continue
     }
     const last = result[result.length - 1]
