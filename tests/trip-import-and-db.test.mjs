@@ -10,7 +10,9 @@ import { importServerModule } from './helpers/server-loader.mjs'
 const schema = await importServerModule('server/database/schema.ts')
 const { LOCAL_SCHEMA_SQL } = await importServerModule('server/lib/db/schema.ts')
 const { applyLocalColumnMigrations } = await importServerModule('server/lib/db/local-migrations.ts')
-const { validateTripImport } = await importServerModule('server/utils/trip-import.ts')
+const { validateTripImport, applyTripImport } = await importServerModule('server/utils/trip-import.ts')
+const { getTripBlocks } = await importServerModule('server/lib/trips/blocks.ts')
+const { sanitizeBlockData } = await importServerModule('server/utils/sanitize-html-content.ts')
 const { findUnusedMedia } = await importServerModule('server/utils/trip-import-jobs.ts')
 const { enrichTrip } = await importServerModule('server/utils/trips.ts')
 
@@ -196,6 +198,100 @@ describe('server/utils/trip-import.ts (B9)', () => {
       })
       assert.ok(resCycle.errors.some(e => e.path === 'newDestinations[0].parent' && e.message.includes('循環')))
       assert.ok(resCycle.errors.some(e => e.path === 'newDestinations[1].parent' && e.message.includes('循環')))
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('blocks same-name spot or city conflicts across different regions while allowing same-country parent/child reuse', async () => {
+    const { sqlite, cleanup } = openTempDb()
+    try {
+      sqlite.exec(LOCAL_SCHEMA_SQL)
+      const db = drizzle(sqlite, { schema })
+
+      const china = db.insert(schema.destinations).values({ slug: 'china', name: '中國', type: 'country' }).returning().get()
+      const kashgar = db.insert(schema.destinations).values({ slug: 'kashgar', name: '喀什', type: 'city', parentId: china.id }).returning().get()
+      const altay = db.insert(schema.destinations).values({ slug: 'altay', name: '阿勒泰', type: 'city', parentId: china.id }).returning().get()
+      const japan = db.insert(schema.destinations).values({ slug: 'japan', name: '日本', type: 'country' }).returning().get()
+      const mediaRow = db.insert(schema.media).values({ r2Key: 'uploads/lake.webp', url: '/media/uploads/lake.webp' }).returning().get()
+      const existingLake = db.insert(schema.spots).values({
+        slug: 'baisha-lake', name: '白沙湖', destinationId: kashgar.id, description: '喀什白沙湖介紹'
+      }).returning().get()
+
+      // 同名景點在不同城市（阿勒泰 vs 喀什）→ 應該擋下
+      const spotConflict = await validateTripImport(db, {
+        newSpots: [{ ref: 'lake', name: '白沙湖', slug: 'baisha-lake', destination: altay.id, description: '阿勒泰白沙湖' }],
+        trip: { title: '北疆行程', summary: '摘要', days: 5, destinationIds: [altay.id], spotIds: ['lake'] },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>', spotIds: ['lake'] }] }]
+      })
+      assert.ok(spotConflict.errors.some(e => e.path === 'newSpots[0]' && e.message.includes('地點不一致')))
+
+      // 同名城市在不同國家（日本 vs 中國）→ 應該擋下
+      const cityConflict = await validateTripImport(db, {
+        newDestinations: [{ ref: 'kashgar2', name: '喀什', slug: 'kashgar-jp', type: 'city', parent: japan.id }],
+        trip: { title: '測試', summary: '摘要', days: 3, destinationIds: ['kashgar2'] },
+        blocks: [{ type: 'highlights', html: '<p>亮點</p>' }]
+      })
+      assert.ok(cityConflict.errors.some(e => e.path === 'newDestinations[0]' && e.message.includes('所屬國家不同')))
+
+      // 同名景點指定上層國家（中國 = 喀什的 parent）→ 同一國家的上下層，應允許沿用，且照片掛到景點實際所在的喀什
+      const sameCountryOk = await validateTripImport(db, {
+        newSpots: [{ ref: 'lake', name: '白沙湖', slug: 'baisha-lake', destination: china.id, description: '完整介紹', coverMediaId: mediaRow.id }],
+        trip: { title: '南疆行程', summary: '摘要', days: 5, destinationIds: [kashgar.id], spotIds: ['lake'] },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>', spotIds: ['lake'] }] }]
+      })
+      assert.equal(sameCountryOk.errors.length, 0)
+
+      const applied = await applyTripImport(db, {
+        newSpots: [{ ref: 'lake', name: '白沙湖', slug: 'baisha-lake', destination: china.id, description: '完整介紹', coverMediaId: mediaRow.id }],
+        trip: { title: '南疆行程', summary: '摘要', days: 5, destinationIds: [kashgar.id] },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>', spotIds: ['lake'] }] }]
+      })
+      assert.deepEqual(applied.reusedSpots, [existingLake.id])
+
+      // 照片應掛在既有景點實際所在的喀什，而非傳入的中國
+      const linkedDestIds = sqlite.prepare('SELECT destination_id FROM media_destinations WHERE media_id = ?').all(mediaRow.id).map(r => r.destination_id)
+      assert.ok(linkedDestIds.includes(kashgar.id))
+      assert.equal(linkedDestIds.includes(china.id), false)
+
+      // 即使 payload.trip.spotIds 沒填，applyTripImport 仍自動合併 day.spotIds 進 trip_spots
+      const linkedSpotIds = sqlite.prepare('SELECT spot_id FROM trip_spots WHERE trip_id = ?').all(applied.trip.id).map(r => r.spot_id)
+      assert.deepEqual(linkedSpotIds, [existingLake.id])
+
+      // getTripBlocks 應依路線順序展開 day.spots，且 sanitizeBlockData 寫回前會濾掉 day.spots 快照
+      const blocks = await getTripBlocks(db, applied.trip.id)
+      const dayItem = blocks[0].data.items[0]
+      assert.deepEqual(dayItem.spotIds, [existingLake.id])
+      assert.equal(dayItem.spots.length, 1)
+      assert.equal(dayItem.spots[0].name, '白沙湖')
+      assert.equal(dayItem.spots[0].coverImageUrl, '/media/uploads/lake.webp')
+
+      const sanitized = sanitizeBlockData(blocks[0].data)
+      assert.equal('spots' in sanitized.items[0], false)
+      assert.deepEqual(sanitized.items[0].spotIds, [existingLake.id])
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('warns when daily_itinerary has no bound spots or newSpots are unreferenced', async () => {
+    const { sqlite, cleanup } = openTempDb()
+    try {
+      sqlite.exec(LOCAL_SCHEMA_SQL)
+      const db = drizzle(sqlite, { schema })
+
+      const resEmpty = await validateTripImport(db, {
+        trip: { title: '無景點行程', summary: '摘要', days: 2 },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>' }] }]
+      })
+      assert.ok(resEmpty.warnings.some(w => w.path === 'trip.spotIds' && w.message.includes('day.spotIds')))
+
+      const resUnused = await validateTripImport(db, {
+        newSpots: [{ ref: 'orphan', name: '孤兒景點', slug: 'orphan-spot', description: '完整介紹' }],
+        trip: { title: '漏綁景點行程', summary: '摘要', days: 2 },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>' }] }]
+      })
+      assert.ok(resUnused.warnings.some(w => w.path === 'newSpots[0]' && w.message.includes('day.spotIds')))
     } finally {
       cleanup()
     }

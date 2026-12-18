@@ -5,6 +5,7 @@ import type { ContentBlockType } from '../../../../database/schema'
 import { defaultBlockData } from '../../../../utils/content-blocks'
 import { sanitizeBlockData } from '../../../../utils/sanitize-html-content'
 import { requirePositiveIntParam } from '../../../../utils/request'
+import { enrichDailyItineraryBlocks } from '../../../../lib/trips/blocks'
 
 interface CreateBlockBody {
   type: ContentBlockType
@@ -34,5 +35,6 @@ export default defineEventHandler(async (event) => {
     data: JSON.stringify(sanitizeBlockData(body.data ?? defaultBlockData(body.type)))
   }).returning().get()
 
-  return { ...row, data: JSON.parse(row.data) }
+  const [enriched] = await enrichDailyItineraryBlocks(db, [{ ...row, data: JSON.parse(row.data) }])
+  return enriched!
 })

@@ -60,7 +60,7 @@ export type ImportBlock =
   | { type: 'daily_itinerary', items: ImportDailyItem[] }
 
 export type ImportDailyItem =
-  | { kind: 'day', day: number, title: string, html: string, meals?: Partial<Record<'breakfast' | 'lunch' | 'dinner', string>>, hotel?: string }
+  | { kind: 'day', day: number, title: string, html: string, spotIds?: PlaceRef[], meals?: Partial<Record<'breakfast' | 'lunch' | 'dinner', string>>, hotel?: string }
   | { kind: 'spotCard', spotId: PlaceRef, caption?: string, imageMediaId?: number }
 
 export interface ImportBatch {

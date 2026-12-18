@@ -120,6 +120,32 @@ describe('shared/mcp/tools.js & schemas.js', () => {
     const updateBlock = server.tools.get('update_block')
     const updateErr = await updateBlock.handler({ tripId: 1, blockId: 10, block: stringSpotPayload.block })
     assert.equal(updateErr.isError, true)
+
+    // day.spotIds 也不允許字串 ref，且數字 id 寫回前會自動移除展開的 day.spots 快照
+    const callsBeforeDayErr = calls.length
+    const stringDaySpotPayload = {
+      tripId: 1,
+      block: {
+        type: 'daily_itinerary',
+        items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>', spotIds: ['ref-spot'] }]
+      }
+    }
+    const dayStrErr = await addBlock.handler(stringDaySpotPayload)
+    assert.equal(dayStrErr.isError, true)
+    assert.equal(calls.length, callsBeforeDayErr)
+
+    const numericDaySpotPayload = {
+      tripId: 1,
+      blockId: 10,
+      block: {
+        type: 'daily_itinerary',
+        items: [{ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>', spotIds: [12, 15] }]
+      }
+    }
+    const dayOk = await updateBlock.handler(numericDaySpotPayload)
+    assert.notEqual(dayOk.isError, true)
+    assert.ok(siteTools.instructions.includes('day.spotIds'))
+    assert.ok(siteTools.instructions.includes('嚴禁把 PDF 裡的行程與景點介紹大幅縮寫或刪減'))
   })
 
   it('B9/B10: dateStr schema rejects invalid calendar dates and accepts valid ones', () => {

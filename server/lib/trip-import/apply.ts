@@ -38,22 +38,29 @@ export function toBlockData(block: ImportBlock, spotId: (v: PlaceRef) => number 
       }
     case 'daily_itinerary':
       return {
-        items: block.items.map((item, i): DailyItineraryItem => item.kind === 'day'
-          ? {
+        items: block.items.map((item, i): DailyItineraryItem => {
+          if (item.kind === 'day') {
+            const resolvedSpotIds = [...new Set(
+              (item.spotIds ?? []).map(spotId).filter((v): v is number => v !== undefined)
+            )]
+            return {
               kind: 'day',
               day: item.day,
               title: item.title,
               html: relativizeMediaUrls(item.html),
+              ...(resolvedSpotIds.length ? { spotIds: resolvedSpotIds } : {}),
               meals: { breakfast: item.meals?.breakfast ?? '', lunch: item.meals?.lunch ?? '', dinner: item.meals?.dinner ?? '' },
               hotel: item.hotel ?? ''
             }
-          : {
-              kind: 'spotCard',
-              id: `import-${Date.now().toString(36)}-${i}`,
-              spotId: spotId(item.spotId)!,
-              ...(item.caption ? { caption: item.caption } : {}),
-              ...(item.imageMediaId ? { imageMediaId: item.imageMediaId } : {})
-            })
+          }
+          return {
+            kind: 'spotCard',
+            id: `import-${Date.now().toString(36)}-${i}`,
+            spotId: spotId(item.spotId)!,
+            ...(item.caption ? { caption: item.caption } : {}),
+            ...(item.imageMediaId ? { imageMediaId: item.imageMediaId } : {})
+          }
+        })
       }
   }
 }
@@ -90,13 +97,14 @@ export async function applyTripImport(db: DB, payload: TripImportPayload, import
     }
 
     for (const s of plan.newSpots) {
-      const destinationId = s.destination !== undefined ? destId(s.destination) ?? null : null
+      const requestedDestId = s.destination !== undefined ? destId(s.destination) ?? null : null
       let id = spotIdByRef.get(s.ref)
+      let actualDestId = requestedDestId
       if (id === undefined) {
         const row = await db.insert(spots).values({
           slug: s.slug,
           name: s.name.trim(),
-          destinationId,
+          destinationId: requestedDestId,
           description: s.description?.trim() || null,
           address: s.address?.trim() || null,
           coverMediaId: s.coverMediaId ?? null
@@ -104,16 +112,20 @@ export async function applyTripImport(db: DB, payload: TripImportPayload, import
         id = row.id
         createdSpotIds.push(id)
         spotIdByRef.set(s.ref, id)
-      } else if (s.coverMediaId) {
-        // 既有景點：只在原本沒有封面時補上，不覆蓋人工挑過的
-        const existing = await db.select({ cover: spots.coverMediaId }).from(spots).where(eq(spots.id, id)).get()
-        if (!existing?.cover) await db.update(spots).set({ coverMediaId: s.coverMediaId }).where(eq(spots.id, id)).run()
+      } else {
+        // 既有景點：照片掛到景點實際所在的地點；封面只在原本沒有時才補上，不覆蓋人工挑過的
+        const existing = await db.select({ cover: spots.coverMediaId, destinationId: spots.destinationId })
+          .from(spots).where(eq(spots.id, id)).get()
+        actualDestId = existing?.destinationId ?? requestedDestId
+        if (s.coverMediaId && !existing?.cover) {
+          await db.update(spots).set({ coverMediaId: s.coverMediaId }).where(eq(spots.id, id)).run()
+        }
       }
-      // 照片掛到景點與它所在的地點，景點頁、地點頁的相簿就會自動出現，其他行程也能重複使用
+      // 照片掛到景點與它實際所在的地點，景點頁、地點頁的相簿就會自動出現，其他行程也能重複使用
       const photos = [...new Set([...(s.coverMediaId ? [s.coverMediaId] : []), ...(s.mediaIds ?? [])])]
       for (const mediaId of photos) {
         await linkMediaToSpot(db, mediaId, id)
-        if (destinationId) await linkMediaToDestination(db, mediaId, destinationId)
+        if (actualDestId) await linkMediaToDestination(db, mediaId, actualDestId)
       }
     }
 
@@ -139,7 +151,13 @@ export async function applyTripImport(db: DB, payload: TripImportPayload, import
       for (const tag of found) await db.insert(tripTags).values({ tripId: trip.id, tagId: tag.id }).run()
     }
     const tripDestIds = (t.destinationIds ?? []).map(destId).filter((v): v is number => v !== undefined)
-    const tripSpotIds = (t.spotIds ?? []).map(spotId).filter((v): v is number => v !== undefined)
+    // 自動將每天 day.spotIds 與 spotCard.spotId 一併納入 trip_spots，確保行程景點關聯完整
+    const blockSpotRefs = payload.blocks.flatMap(b => b.type === 'daily_itinerary'
+      ? b.items.flatMap(it => it.kind === 'day' ? (it.spotIds ?? []) : [it.spotId])
+      : [])
+    const tripSpotIds = [...new Set(
+      [...(t.spotIds ?? []), ...blockSpotRefs].map(spotId).filter((v): v is number => v !== undefined)
+    )]
     if (tripDestIds.length) await setTripDestinations(db, trip.id, tripDestIds)
     if (tripSpotIds.length) await setTripSpots(db, trip.id, tripSpotIds)
 

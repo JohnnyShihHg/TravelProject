@@ -3,6 +3,7 @@ import { getDB } from '../../../utils/db'
 import { contentBlocks } from '../../../database/schema'
 import { sanitizeBlockData } from '../../../utils/sanitize-html-content'
 import { requirePositiveIntParam } from '../../../utils/request'
+import { enrichDailyItineraryBlocks } from '../../../lib/trips/blocks'
 
 interface UpdateBlockBody {
   data: unknown
@@ -26,5 +27,6 @@ export default defineEventHandler(async (event) => {
     .run()
 
   const row = (await db.select().from(contentBlocks).where(eq(contentBlocks.id, id)).get())!
-  return { ...row, data: JSON.parse(row.data) }
+  const [enriched] = await enrichDailyItineraryBlocks(db, [{ ...row, data: JSON.parse(row.data) }])
+  return enriched!
 })

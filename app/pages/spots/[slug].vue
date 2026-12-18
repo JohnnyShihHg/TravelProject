@@ -120,7 +120,7 @@ useJsonLd((abs) => {
 
       <div class="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[1fr_320px]">
         <div>
-          <p v-if="spot.description" class="max-w-3xl text-base leading-relaxed text-gray-600">
+          <p v-if="spot.description" class="max-w-3xl whitespace-pre-line text-base leading-relaxed text-gray-600">
             {{ spot.description }}
           </p>
 

@@ -4,24 +4,34 @@ import { todayInTaiwan } from '../utils/date.js'
  * 既有行程、區塊、梯次、地點與景點的編輯 MCP 工具（純 JS，無外部相依）。
  */
 
-/** 景點小卡：get_trip 讀出來會帶 spot 的展開資料，寫回時拿掉；沒有 id 的補一個 */
+/** 每日行程：get_trip 讀出來會帶 day.spots／spotCard.spot 的展開資料，寫回時拿掉；小卡沒有 id 的補一個 */
 function cleanBlockData(type, data) {
   if (type !== 'daily_itinerary' || !Array.isArray(data.items)) return data
   return {
     ...data,
     items: data.items.map((it, i) => {
+      if (it.kind === 'day') {
+        const rest = { ...it }
+        delete rest.spots
+        return rest
+      }
       if (it.kind !== 'spotCard') return it
       const rest = { ...it }
       delete rest.spot
+      delete rest.imageUrl
       return { ...rest, id: rest.id || `mcp-${Date.now().toString(36)}-${i}` }
     })
   }
 }
 
-/** 檢查 daily_itinerary 的 spotCard.spotId 是否均為數字 id（防止字串 ref 寫入資料庫） */
-function findNonNumericSpotCard(type, data) {
+/** 檢查 daily_itinerary 的 day.spotIds 與 spotCard.spotId 是否均為數字 id（防止字串 ref 寫入資料庫） */
+function findNonNumericSpotRef(type, data) {
   if (type !== 'daily_itinerary') return undefined
-  return (data.items ?? []).find(it => it.kind === 'spotCard' && typeof it.spotId !== 'number')
+  for (const it of data.items ?? []) {
+    if (it.kind === 'spotCard' && typeof it.spotId !== 'number') return it
+    if (it.kind === 'day' && Array.isArray(it.spotIds) && it.spotIds.some(id => typeof id !== 'number')) return it
+  }
+  return undefined
 }
 
 export function registerEditTools(server, {
@@ -145,7 +155,7 @@ export function registerEditTools(server, {
 
   server.registerTool('update_block', {
     title: '修改內容區塊',
-    description: '整塊替換一個內容區塊（行程總覽、航班、每日行程、說明文字）。先用 get_trip 拿到目前的 data，改好後整塊送回；區塊類型不能變。每日行程的景點小卡 spotId 要用數字 id。',
+    description: '整塊替換一個內容區塊（行程總覽、航班、每日行程、說明文字）。先用 get_trip 拿到目前的 data，改好後整塊送回；區塊類型不能變。每日行程的 day.spotIds 與 spotCard.spotId 都要用數字 id。',
     inputSchema: {
       tripId: z.number().int().positive(),
       blockId: z.number().int().positive(),
@@ -157,8 +167,8 @@ export function registerEditTools(server, {
     if (!current) return fail(`行程 #${tripId} 沒有區塊 #${blockId}`)
     if (current.type !== input.type) return fail(`區塊 #${blockId} 是 ${current.type}，不能改成 ${input.type}`)
     const { type, ...data } = input
-    if (findNonNumericSpotCard(type, data)) {
-      return fail('景點小卡的 spotId 要用數字 id（新景點先用 create_spot 建立）')
+    if (findNonNumericSpotRef(type, data)) {
+      return fail('每日行程的 day.spotIds 與景點小卡 spotId 都要用數字 id（新景點先用 create_spot 建立）')
     }
     const r = await send('PATCH', `/api/admin/blocks/${blockId}`, { data: cleanBlockData(type, data) })
     return done(r, tripLinks(tripId))
@@ -166,12 +176,12 @@ export function registerEditTools(server, {
 
   server.registerTool('add_block', {
     title: '新增內容區塊',
-    description: '在行程最後面新增一個內容區塊。每日行程的景點小卡 spotId 要用數字 id。',
+    description: '在行程最後面新增一個內容區塊。每日行程的 day.spotIds 與景點小卡 spotId 都要用數字 id。',
     inputSchema: { tripId: z.number().int().positive(), block }
   }, async ({ tripId, block: input }) => {
     const { type, ...data } = input
-    if (findNonNumericSpotCard(type, data)) {
-      return fail('景點小卡的 spotId 要用數字 id（新景點先用 create_spot 建立）')
+    if (findNonNumericSpotRef(type, data)) {
+      return fail('每日行程的 day.spotIds 與景點小卡 spotId 都要用數字 id（新景點先用 create_spot 建立）')
     }
     const r = await send('POST', `/api/admin/trips/${tripId}/blocks`, { type, data: cleanBlockData(type, data) })
     return done(r, tripLinks(tripId))

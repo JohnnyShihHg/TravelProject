@@ -47,6 +47,42 @@ function removeItem(index: number) {
   setItems(props.modelValue.items.filter((_, i) => i !== index))
 }
 
+const spotNameCache = ref<Record<number, string>>({})
+
+function spotLabel(item: DailyItineraryDay, spotId: number) {
+  return spotNameCache.value[spotId]
+    ?? item.spots?.find(s => s.id === spotId)?.name
+    ?? `景點 #${spotId}`
+}
+
+function addDaySpot(index: number, picked: { id: number, name: string }) {
+  const item = props.modelValue.items[index]
+  if (!item || item.kind !== 'day') return
+  spotNameCache.value = { ...spotNameCache.value, [picked.id]: picked.name }
+  const current = item.spotIds ?? []
+  if (current.includes(picked.id)) return
+  updateItem(index, { spotIds: [...current, picked.id] })
+}
+
+function moveDaySpot(index: number, spotIndex: number, direction: -1 | 1) {
+  const item = props.modelValue.items[index]
+  if (!item || item.kind !== 'day' || !item.spotIds) return
+  const target = spotIndex + direction
+  if (target < 0 || target >= item.spotIds.length) return
+  const next = [...item.spotIds]
+  const temp = next[spotIndex]!
+  next[spotIndex] = next[target]!
+  next[target] = temp
+  updateItem(index, { spotIds: next })
+}
+
+function removeDaySpot(index: number, spotId: number) {
+  const item = props.modelValue.items[index]
+  if (!item || item.kind !== 'day' || !item.spotIds) return
+  const next = item.spotIds.filter(id => id !== spotId)
+  updateItem(index, { spotIds: next.length ? next : undefined })
+}
+
 function move(index: number, direction: -1 | 1) {
   const items = [...props.modelValue.items]
   const target = index + direction
@@ -102,6 +138,31 @@ async function onCropped(file: File) {
         </div>
 
         <AdminTiptapEditor :model-value="item.html" @update:model-value="(v) => updateItem(i, { html: v })" />
+
+        <!-- 當天綁定的景點（依路線順序） -->
+        <div class="mt-2 rounded-md border border-gray-100 bg-gray-50/70 p-2.5">
+          <div class="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-600">
+            <UIcon name="i-lucide-map-pin" class="size-3.5 text-primary" />
+            <span>當天景點（依路線順序，前台會自動顯示路線與完整介紹）</span>
+          </div>
+          <div v-if="item.spotIds?.length" class="mb-2 flex flex-wrap items-center gap-1.5">
+            <div
+              v-for="(sid, si) in item.spotIds"
+              :key="`day-spot-${sid}`"
+              class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-white py-0.5 pl-2.5 pr-1 text-xs text-gray-700"
+            >
+              <span>{{ spotLabel(item, sid) }}</span>
+              <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-chevron-left" square :disabled="si === 0" @click="moveDaySpot(i, si, -1)" />
+              <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-chevron-right" square :disabled="si === item.spotIds.length - 1" @click="moveDaySpot(i, si, 1)" />
+              <UButton size="xs" color="error" variant="ghost" icon="i-lucide-x" square @click="removeDaySpot(i, sid)" />
+            </div>
+          </div>
+          <AdminSpotPicker
+            :model-value="null"
+            placeholder="搜尋並加入當天造訪的景點…"
+            @select="(s) => addDaySpot(i, s)"
+          />
+        </div>
 
         <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-4">
           <UInput :model-value="item.meals.breakfast" size="xs" placeholder="早餐" @update:model-value="(v) => updateMeals(i, { breakfast: String(v) })" />

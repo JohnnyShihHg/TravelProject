@@ -33,7 +33,9 @@ export function registerImportTools(server, {
       destinations: d.body.map(x => ({
         id: x.id, name: x.name, type: x.type, parent: x.parentId ? byId.get(x.parentId)?.name ?? null : null
       })),
-      spots: s.body.map(x => ({ id: x.id, name: x.name, destination: x.destinationName })),
+      spots: s.body.map(x => ({
+        id: x.id, name: x.name, destinationId: x.destinationId ?? null, destination: x.destinationName
+      })),
       tagNames: t.body.map(x => x.name)
     })
   })
@@ -134,7 +136,7 @@ export function registerImportTools(server, {
         name: z.string(),
         slug: z.string().describe('英文網址代稱'),
         destination: placeRef.optional(),
-        description: z.string().optional().describe('2～4 句的景點介紹，改寫自 PDF'),
+        description: z.string().optional().describe('完整的景點介紹，保留 PDF 裡的全部介紹內容、特色與體驗細節（不要濃縮成兩三句，可分段換行）'),
         address: z.string().optional(),
         coverMediaId: z.number().int().positive().optional().describe('PDF 裡有這個景點的照片才填'),
         mediaIds: z.array(z.number().int().positive()).optional().describe('這個景點的其他照片')
@@ -148,7 +150,7 @@ export function registerImportTools(server, {
         seoDescription: z.string().optional(),
         tagNames: z.array(z.string()).optional().describe('只能用 list_places 的 tagNames'),
         destinationIds: z.array(placeRef).optional().describe('第一個是主要地點'),
-        spotIds: z.array(placeRef).optional()
+        spotIds: z.array(placeRef).optional().describe('整趟行程造訪的所有景點（依序涵蓋每天 day.spotIds 裡的景點；系統也會自動合併每天的 spotIds）')
       }),
       coverMediaId: z.number().int().positive().optional(),
       galleryMediaIds: z.array(z.number().int().positive()).optional().describe('行程相簿，不含封面與已插在內文的圖'),

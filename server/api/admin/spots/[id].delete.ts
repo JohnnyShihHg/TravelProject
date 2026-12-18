@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
-import { spots, tripSpots } from '../../../database/schema'
+import { contentBlocks, spots, tripSpots } from '../../../database/schema'
 import { requirePositiveIntParam } from '../../../utils/request'
 
 // 與目的地一樣：還被行程用到就擋下來，不做靜默的連鎖刪除
@@ -12,13 +12,30 @@ export default defineEventHandler(async (event) => {
   const existing = await db.select().from(spots).where(eq(spots.id, id)).get()
   if (!existing) throw createError({ statusCode: 404, statusMessage: '找不到這個景點' })
 
-  const linkedTrips = await db.select({ tripId: tripSpots.tripId })
-    .from(tripSpots).where(eq(tripSpots.spotId, id)).all()
+  const [linkedTrips, itineraryBlocks] = await Promise.all([
+    db.select({ tripId: tripSpots.tripId }).from(tripSpots).where(eq(tripSpots.spotId, id)).all(),
+    db.select({ tripId: contentBlocks.tripId, data: contentBlocks.data })
+      .from(contentBlocks).where(eq(contentBlocks.type, 'daily_itinerary')).all()
+  ])
 
-  if (linkedTrips.length) {
+  const usedTripIds = new Set(linkedTrips.map(t => t.tripId))
+  for (const block of itineraryBlocks) {
+    try {
+      const parsed = JSON.parse(block.data) as { items?: { kind?: string, spotId?: unknown, spotIds?: unknown[] }[] }
+      const hit = (parsed.items ?? []).some(it =>
+        (it.kind === 'spotCard' && it.spotId === id)
+        || (it.kind === 'day' && Array.isArray(it.spotIds) && it.spotIds.includes(id))
+      )
+      if (hit) usedTripIds.add(block.tripId)
+    } catch {
+      // 忽略損壞的 JSON
+    }
+  }
+
+  if (usedTripIds.size) {
     throw createError({
       statusCode: 409,
-      statusMessage: `無法刪除「${existing.name}」：${linkedTrips.length} 個行程使用中。請先從那些行程移除這個景點。`
+      statusMessage: `無法刪除「${existing.name}」：${usedTripIds.size} 個行程使用中。請先從那些行程移除這個景點。`
     })
   }
 

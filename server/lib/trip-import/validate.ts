@@ -19,6 +19,7 @@ export async function planPlaces(db: DB, input: Record<string, unknown>) {
   const newSpots = Array.isArray(input.newSpots) ? input.newSpots.filter(isObj) : []
 
   const existingDest = new Map<string, number>()
+  const existingDestMeta = new Map<string, { id: number, name: string, type: string, parentId: number | null }>()
   for (const d of newDests) {
     if (!isNonEmpty(d.ref)) continue
     const conds = [
@@ -26,11 +27,20 @@ export async function planPlaces(db: DB, input: Record<string, unknown>) {
       ...(isNonEmpty(d.name) ? [eq(destinations.name, d.name.trim())] : [])
     ]
     if (!conds.length) continue
-    const hit = await db.select({ id: destinations.id }).from(destinations).where(or(...conds)).get()
-    if (hit) existingDest.set(d.ref, hit.id)
+    const hit = await db.select({
+      id: destinations.id,
+      name: destinations.name,
+      type: destinations.type,
+      parentId: destinations.parentId
+    }).from(destinations).where(or(...conds)).get()
+    if (hit) {
+      existingDest.set(d.ref, hit.id)
+      existingDestMeta.set(d.ref, hit)
+    }
   }
 
   const existingSpot = new Map<string, number>()
+  const existingSpotMeta = new Map<string, { id: number, name: string, destinationId: number | null }>()
   for (const s of newSpots) {
     if (!isNonEmpty(s.ref)) continue
     const conds = [
@@ -38,15 +48,24 @@ export async function planPlaces(db: DB, input: Record<string, unknown>) {
       ...(isNonEmpty(s.name) ? [eq(spots.name, s.name.trim())] : [])
     ]
     if (!conds.length) continue
-    const hit = await db.select({ id: spots.id }).from(spots).where(or(...conds)).get()
-    if (hit) existingSpot.set(s.ref, hit.id)
+    const hit = await db.select({
+      id: spots.id,
+      name: spots.name,
+      destinationId: spots.destinationId
+    }).from(spots).where(or(...conds)).get()
+    if (hit) {
+      existingSpot.set(s.ref, hit.id)
+      existingSpotMeta.set(s.ref, hit)
+    }
   }
 
   return {
     newDests: newDests as unknown as NewDestination[],
     newSpots: newSpots as unknown as NewSpot[],
     existingDest,
+    existingDestMeta,
     existingSpot,
+    existingSpotMeta,
     destRefs: new Set(newDests.map(d => d.ref).filter(isNonEmpty)),
     spotRefs: new Set(newSpots.map(s => s.ref).filter(isNonEmpty))
   }
@@ -128,13 +147,15 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     } else err(path, '必須是既有景點的 id，或 newSpots 的 ref')
   }
 
+  const newDestByRef = new Map<string, Record<string, unknown>>()
+
   if (input.newDestinations !== undefined) {
     if (!Array.isArray(input.newDestinations)) err('newDestinations', '必須是陣列')
     else {
       const seen = new Set<string>()
       const slugs = new Set<string>()
-      const newDestByRef = new Map<string, Record<string, unknown>>()
       const cityParentEntries: { path: string, ref: unknown, parent: unknown }[] = []
+      const existingDestChecks: { path: string, dest: Record<string, unknown>, hit: { id: number, name: string, type: string, parentId: number | null } }[] = []
 
       input.newDestinations.forEach((d, i) => {
         const p = `newDestinations[${i}]`
@@ -161,30 +182,52 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
           }
         }
         if (d.description !== undefined && !isStr(d.description)) err(`${p}.description`, '必須是文字')
-        if (isNonEmpty(d.ref) && plan.existingDest.has(d.ref)) {
-          warn(p, `地點「${String(d.name)}」已存在（#${plan.existingDest.get(d.ref)}），會沿用既有的，不重複建立`)
-        }
+        const hit = isNonEmpty(d.ref) ? plan.existingDestMeta.get(d.ref) : undefined
+        if (hit) existingDestChecks.push({ path: p, dest: d, hit })
       })
 
       // 檢查 city 的 parent 鏈是否無循環且上層必須是 country
-      const dbParentIds = [...new Set(
-        cityParentEntries
+      const dbParentIds = [...new Set([
+        ...cityParentEntries
           .map(e => isPosInt(e.parent)
             ? e.parent
             : isNonEmpty(e.parent)
               ? plan.existingDest.get(e.parent)
               : undefined)
-          .filter((id): id is number => id !== undefined)
-      )]
+          .filter((id): id is number => id !== undefined),
+        ...existingDestChecks
+          .map(c => c.hit.parentId)
+          .filter((id): id is number => id !== null)
+      ])]
       const dbParentRows = dbParentIds.length
-        ? await db.select({ id: destinations.id, type: destinations.type })
+        ? await db.select({ id: destinations.id, name: destinations.name, type: destinations.type })
             .from(destinations).where(inArray(destinations.id, dbParentIds)).all()
         : []
-      const dbParentTypeById = new Map(dbParentRows.map(r => [r.id, r.type]))
+      const dbParentById = new Map(dbParentRows.map(r => [r.id, r]))
+
+      for (const { path, dest, hit } of existingDestChecks) {
+        if ((dest.type === 'country' || dest.type === 'city') && dest.type !== hit.type) {
+          err(path, `地點「${String(dest.name)}」已存在（#${hit.id}，類型為 ${hit.type}），與這次指定的 ${String(dest.type)} 不一致；請確認是否改用既有 id 或更換 slug`)
+          continue
+        }
+        if (dest.type === 'city' && dest.parent !== undefined && hit.parentId !== null) {
+          const incomingParentId = isPosInt(dest.parent)
+            ? dest.parent
+            : isNonEmpty(dest.parent)
+              ? plan.existingDest.get(dest.parent)
+              : undefined
+          if (incomingParentId !== hit.parentId) {
+            const parentName = dbParentById.get(hit.parentId)?.name ?? `#${hit.parentId}`
+            err(path, `地點「${String(dest.name)}」已存在（#${hit.id}，屬於「${parentName}」），但這次指定的所屬國家不同；若是同一個地點請直接用數字 id ${hit.id}，若是不同國家的同名城市請更換 slug 並在名稱加上地區區分`)
+            continue
+          }
+        }
+        warn(path, `地點「${String(dest.name)}」已存在（#${hit.id}），會沿用既有的，不重複建立`)
+      }
 
       for (const entry of cityParentEntries) {
         if (isPosInt(entry.parent)) {
-          const parentType = dbParentTypeById.get(entry.parent)
+          const parentType = dbParentById.get(entry.parent)?.type
           if (parentType && parentType !== 'country') {
             err(entry.path, '城市的上層地點必須是國家（country）')
           }
@@ -194,7 +237,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
 
         const existingParentId = plan.existingDest.get(entry.parent)
         if (existingParentId !== undefined) {
-          const parentType = dbParentTypeById.get(existingParentId)
+          const parentType = dbParentById.get(existingParentId)?.type
           if (parentType && parentType !== 'country') {
             err(entry.path, '城市的上層地點必須是國家（country）')
           }
@@ -230,6 +273,8 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     else {
       const seen = new Set<string>()
       const slugs = new Set<string>()
+      const existingSpotChecks: { path: string, spot: Record<string, unknown>, hit: { id: number, name: string, destinationId: number | null } }[] = []
+
       input.newSpots.forEach((s, i) => {
         const p = `newSpots[${i}]`
         if (!isObj(s)) return err(p, '必須是物件')
@@ -254,12 +299,56 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
           if (!Array.isArray(s.mediaIds) || !s.mediaIds.every(isPosInt)) err(`${p}.mediaIds`, '必須是正整數陣列')
           else s.mediaIds.forEach((id, j) => mediaRefs.push({ path: `${p}.mediaIds[${j}]`, id }))
         }
-        if (isNonEmpty(s.ref) && plan.existingSpot.has(s.ref)) {
-          warn(p, `景點「${String(s.name)}」已存在（#${plan.existingSpot.get(s.ref)}），會沿用既有的並補上照片`)
-        }
+        const hit = isNonEmpty(s.ref) ? plan.existingSpotMeta.get(s.ref) : undefined
+        if (hit) existingSpotChecks.push({ path: p, spot: s, hit })
       })
+
+      // 同名景點與所在地點對不上時擋下，交給人判斷（同一國家的上下層允許沿用）
+      if (existingSpotChecks.length) {
+        const resolveDestDbId = (v: unknown) =>
+          isPosInt(v) ? v : isNonEmpty(v) ? plan.existingDest.get(v) : undefined
+        const destIdsToLoad = [...new Set([
+          ...existingSpotChecks.map(c => c.hit.destinationId).filter((id): id is number => id !== null),
+          ...existingSpotChecks.map(c => resolveDestDbId(c.spot.destination)).filter((id): id is number => id !== undefined)
+        ])]
+        const destRows = destIdsToLoad.length
+          ? await db.select({ id: destinations.id, name: destinations.name, type: destinations.type, parentId: destinations.parentId })
+              .from(destinations).where(inArray(destinations.id, destIdsToLoad)).all()
+          : []
+        const destById = new Map(destRows.map(r => [r.id, r]))
+
+        for (const { path, spot, hit } of existingSpotChecks) {
+          if (spot.destination !== undefined && hit.destinationId !== null) {
+            const hitDest = destById.get(hit.destinationId)
+            const inDestId = resolveDestDbId(spot.destination)
+            let compatible = false
+            if (inDestId !== undefined) {
+              const inDest = destById.get(inDestId)
+              compatible = inDestId === hit.destinationId
+                || inDest?.parentId === hit.destinationId
+                || hitDest?.parentId === inDestId
+            } else if (isNonEmpty(spot.destination)) {
+              // 新建的城市若其上層國家正好就是既有景點所在的國家，屬於同一國家的上下層
+              const newDest = newDestByRef.get(spot.destination)
+              if (newDest?.type === 'city' && resolveDestDbId(newDest.parent) === hit.destinationId) {
+                compatible = true
+              }
+            }
+            if (!compatible) {
+              const existingDestLabel = hitDest?.name ?? `#${hit.destinationId}`
+              err(path, `景點「${String(spot.name)}」已存在（#${hit.id}，位於「${existingDestLabel}」），與這次指定的地點不一致；確定是同一個景點請直接用數字 id ${hit.id}，若是不同地區的同名景點請更換 slug 並在名稱加上地區區分`)
+              continue
+            }
+          }
+          warn(path, `景點「${String(spot.name)}」已存在（#${hit.id}），會沿用既有的並補上照片`)
+        }
+      }
     }
   }
+
+  const referencedSpotRefs = new Set<number | string>()
+  let hasDailyItinerary = false
+  let hasAnyDaySpot = false
 
   const trip = input.trip
   if (!isObj(trip)) {
@@ -303,7 +392,12 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     }
     if (trip.spotIds !== undefined) {
       if (!Array.isArray(trip.spotIds)) err('trip.spotIds', '必須是陣列')
-      else trip.spotIds.forEach((v, i) => checkSpotRef(`trip.spotIds[${i}]`, v))
+      else {
+        trip.spotIds.forEach((v, i) => {
+          checkSpotRef(`trip.spotIds[${i}]`, v)
+          if (isPlaceRef(v)) referencedSpotRefs.add(v)
+        })
+      }
     }
   }
 
@@ -346,6 +440,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
           })
           break
         case 'daily_itinerary': {
+          hasDailyItinerary = true
           if (!Array.isArray(block.items) || block.items.length === 0) {
             err(`${p}.items`, '至少要有一天')
             break
@@ -357,6 +452,17 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
               if (!isPosInt(item.day)) err(`${ip}.day`, '天數必須是正整數')
               if (!isNonEmpty(item.title)) err(`${ip}.title`, '請填寫當天標題')
               if (!isStr(item.html)) err(`${ip}.html`, '請提供當天內文 HTML')
+              if (item.spotIds !== undefined) {
+                if (!Array.isArray(item.spotIds)) {
+                  err(`${ip}.spotIds`, '必須是陣列')
+                } else {
+                  item.spotIds.forEach((v, si) => {
+                    checkSpotRef(`${ip}.spotIds[${si}]`, v)
+                    if (isPlaceRef(v)) referencedSpotRefs.add(v)
+                  })
+                  if (item.spotIds.length > 0) hasAnyDaySpot = true
+                }
+              }
               if (item.meals !== undefined) {
                 if (!isObj(item.meals)) err(`${ip}.meals`, '必須是物件')
                 else for (const m of ['breakfast', 'lunch', 'dinner']) {
@@ -366,7 +472,10 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
               if (item.hotel !== undefined && !isStr(item.hotel)) err(`${ip}.hotel`, '必須是文字')
             } else if (item.kind === 'spotCard') {
               if (!isPlaceRef(item.spotId)) err(`${ip}.spotId`, '必須是既有景點的 id，或 newSpots 的 ref')
-              else checkSpotRef(`${ip}.spotId`, item.spotId)
+              else {
+                checkSpotRef(`${ip}.spotId`, item.spotId)
+                referencedSpotRefs.add(item.spotId)
+              }
               if (item.imageMediaId !== undefined) {
                 if (!isPosInt(item.imageMediaId)) err(`${ip}.imageMediaId`, '必須是正整數')
                 else mediaRefs.push({ path: `${ip}.imageMediaId`, id: item.imageMediaId })
@@ -396,6 +505,17 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
         break
       }
     }
+  }
+
+  if (hasDailyItinerary && !hasAnyDaySpot && referencedSpotRefs.size === 0) {
+    warn('trip.spotIds', '每日行程沒有綁定任何景點（day.spotIds 與 trip.spotIds 皆為空），請從 PDF 每日行程找出所有造訪景點填入對應那一天的 day.spotIds 並列入 trip.spotIds')
+  }
+  if (Array.isArray(input.newSpots)) {
+    input.newSpots.forEach((s, i) => {
+      if (isObj(s) && isNonEmpty(s.ref) && !referencedSpotRefs.has(s.ref)) {
+        warn(`newSpots[${i}]`, `建立了景點「${String(s.name ?? s.ref)}」，但未填入任何一天的 day.spotIds 或 trip.spotIds，請補上行程關聯`)
+      }
+    })
   }
 
   if (input.batches !== undefined) {

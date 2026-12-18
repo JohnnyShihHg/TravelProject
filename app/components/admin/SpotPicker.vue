@@ -14,7 +14,9 @@ const SEARCH_LIMIT = 50
 const props = defineProps<{
   /** 已選景點的名稱。已選的那筆不一定在搜尋結果裡，要靠這個才能顯示出來 */
   selectedName?: string
+  placeholder?: string
 }>()
+const emit = defineEmits<{ select: [spot: { id: number, name: string }] }>()
 const spotId = defineModel<number | null>({ required: true })
 
 const searchTerm = ref('')
@@ -55,8 +57,10 @@ const items = computed(() => {
 function onUpdate(value: number | undefined) {
   if (value === undefined) return
   const picked = items.value.find(i => i.value === value)
-  selectedLabel.value = picked?.label ?? selectedLabel.value
+  const name = picked?.label ?? selectedLabel.value
+  selectedLabel.value = name
   spotId.value = value
+  emit('select', { id: value, name })
 }
 </script>
 
@@ -69,7 +73,7 @@ function onUpdate(value: number | undefined) {
       :loading="loading"
       ignore-filter
       value-key="value"
-      placeholder="搜尋景點名稱…"
+      :placeholder="placeholder || '搜尋景點名稱…'"
       size="sm"
       class="w-full"
       @update:model-value="onUpdate"

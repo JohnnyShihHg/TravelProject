@@ -21,6 +21,14 @@ export interface FlightBlockData {
   legs: FlightLeg[]
 }
 
+export interface EnrichedSpotSummary {
+  id: number
+  slug: string
+  name: string
+  description: string | null
+  coverImageUrl: string | null
+}
+
 export interface DailyItineraryDay {
   kind: 'day'
   day: number
@@ -28,6 +36,10 @@ export interface DailyItineraryDay {
   html: string
   meals: { breakfast: string, lunch: string, dinner: string }
   hotel: string
+  /** 當天依路線順序造訪的景點 id（存在 D1 的 content_blocks.data，免 migration） */
+  spotIds?: number[]
+  /** 以下只在後端組出 TripDetail 回應時補上，不存進 D1 */
+  spots?: EnrichedSpotSummary[]
 }
 
 /** 插在天數之間的景點小卡。caption/imageMediaId 沒填就用 spot 自己的介紹／封面圖當預設值 */

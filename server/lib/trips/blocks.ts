@@ -1,11 +1,11 @@
 import { asc, eq, inArray } from 'drizzle-orm'
-import type { DailyItineraryBlockData } from '#shared/types/trip'
+import type { DailyItineraryBlockData, EnrichedSpotSummary } from '#shared/types/trip'
 import type { DB } from '../../utils/db'
 import { contentBlocks, contentSnippets, media, spots } from '../../database/schema'
 import { parseBlockData } from '../../utils/content-blocks'
 
 async function getSpotsByIds(db: DB, spotIds: number[]) {
-  if (spotIds.length === 0) return new Map<number, { slug: string, name: string, description: string | null, coverImageUrl: string | null }>()
+  if (spotIds.length === 0) return new Map<number, EnrichedSpotSummary>()
   const rows = await db
     .select({
       id: spots.id,
@@ -18,7 +18,7 @@ async function getSpotsByIds(db: DB, spotIds: number[]) {
     .leftJoin(media, eq(spots.coverMediaId, media.id))
     .where(inArray(spots.id, spotIds))
     .all()
-  return new Map(rows.map(({ id, ...rest }) => [id, rest]))
+  return new Map(rows.map(row => [row.id, row]))
 }
 
 async function getMediaUrlsByIds(db: DB, mediaIds: number[]) {
@@ -28,8 +28,9 @@ async function getMediaUrlsByIds(db: DB, mediaIds: number[]) {
 }
 
 /**
- * 景點小卡在 D1 裡只存 spotId／可選的覆寫欄位，前台需要的 slug／名稱／預設圖片／
- * 預設介紹要在這裡補齊，這樣 TripDetail 回應本身就是自足的，前台不用再打一次 /api/spots。
+ * 每日行程的 day.spotIds 與景點小卡在 D1 裡只存 spotId／可選的覆寫欄位，
+ * 前台需要的 slug／名稱／圖片／完整介紹要在這裡補齊，這樣 TripDetail 回應本身就是自足的，
+ * 前台不用再打一次 /api/spots。
  */
 export async function enrichDailyItineraryBlocks<T extends { type: string, data: unknown }>(db: DB, blocks: T[]): Promise<T[]> {
   const spotIds = new Set<number>()
@@ -37,9 +38,14 @@ export async function enrichDailyItineraryBlocks<T extends { type: string, data:
   for (const block of blocks) {
     if (block.type !== 'daily_itinerary') continue
     for (const item of (block.data as DailyItineraryBlockData).items) {
-      if (item.kind !== 'spotCard') continue
-      spotIds.add(item.spotId)
-      if (item.imageMediaId) imageMediaIds.add(item.imageMediaId)
+      if (item.kind === 'day' && Array.isArray(item.spotIds)) {
+        for (const id of item.spotIds) {
+          if (Number.isInteger(id) && id > 0) spotIds.add(id)
+        }
+      } else if (item.kind === 'spotCard') {
+        spotIds.add(item.spotId)
+        if (item.imageMediaId) imageMediaIds.add(item.imageMediaId)
+      }
     }
   }
   if (spotIds.size === 0) return blocks
@@ -54,11 +60,21 @@ export async function enrichDailyItineraryBlocks<T extends { type: string, data:
     return {
       ...block,
       data: {
-        items: data.items.map(item =>
-          item.kind === 'spotCard'
-            ? { ...item, spot: spotById.get(item.spotId), imageUrl: item.imageMediaId ? imageUrlById.get(item.imageMediaId) : undefined }
-            : item
-        )
+        items: data.items.map((item) => {
+          if (item.kind === 'day') {
+            if (!Array.isArray(item.spotIds) || item.spotIds.length === 0) return item
+            const daySpots = item.spotIds
+              .map(id => spotById.get(id))
+              .filter((s): s is EnrichedSpotSummary => !!s)
+            return { ...item, spots: daySpots }
+          }
+          const spot = spotById.get(item.spotId)
+          return {
+            ...item,
+            spot: spot ? { slug: spot.slug, name: spot.name, description: spot.description, coverImageUrl: spot.coverImageUrl } : undefined,
+            imageUrl: item.imageMediaId ? imageUrlById.get(item.imageMediaId) : undefined
+          }
+        })
       }
     }
   })
@@ -100,7 +116,11 @@ export async function getTripSearchText(db: DB, tripId: number) {
     if (block.type === 'daily_itinerary') {
       const data = block.data as DailyItineraryBlockData
       return data.items
-        .map(item => (item.kind === 'day' ? `${item.title} ${stripHtml(item.html)}` : ''))
+        .map((item) => {
+          if (item.kind !== 'day') return ''
+          const spotText = (item.spots ?? []).map(s => `${s.name} ${s.description ?? ''}`).join(' ')
+          return `${item.title} ${stripHtml(item.html)} ${spotText}`
+        })
         .join(' ')
     }
     return ''

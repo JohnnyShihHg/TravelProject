@@ -81,7 +81,19 @@ export function sanitizeBlockData(data: unknown): unknown {
       items: value.items.map((raw) => {
         if (!raw || typeof raw !== 'object') return raw
         const item = raw as Record<string, unknown>
-        if (typeof item.html === 'string') return { ...item, html: sanitizeRichText(item.html) }
+        if (item.kind === 'day' || typeof item.html === 'string') {
+          // spots 是後端組 TripDetail 回應時補上的展開快照，存回 D1 前濾掉避免寫入過期資料
+          const { spots: _spots, ...rest } = item
+          const cleaned: Record<string, unknown> = typeof rest.html === 'string'
+            ? { ...rest, html: sanitizeRichText(rest.html) }
+            : { ...rest }
+          if (Array.isArray(cleaned.spotIds)) {
+            const validIds = [...new Set(cleaned.spotIds.filter((id): id is number => Number.isInteger(id) && id > 0))]
+            if (validIds.length) cleaned.spotIds = validIds
+            else delete cleaned.spotIds
+          }
+          return cleaned
+        }
         if (item.kind === 'spotCard') {
           // spot／imageUrl 是後端組 TripDetail 回應時才補上的欄位（見 enrichDailyItineraryBlocks），
           // 後台編輯器會把整包 draft 存回來，這裡要濾掉，不然這份過期快照會被寫進 D1。
