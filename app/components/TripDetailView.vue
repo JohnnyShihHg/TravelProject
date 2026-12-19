@@ -27,17 +27,25 @@ const heroSpotIds = useState(`trip-hero-spots-${props.trip.id}`, () => {
 const heroSpots = computed(() => props.trip.spots.filter(s => heroSpotIds.value.includes(s.id)))
 const flightBlock = computed(() => props.trip.blocks.find(b => b.type === 'flight'))
 
+// 伺服器產生精簡版 PDF 時會用 ?pdf=compact 開這一頁，列印樣式見 main.css 的 .pdf-compact
+const route = useRoute()
+const compactPdf = computed(() => route.query.pdf === 'compact')
+
 const downloadingPdf = ref(false)
-async function downloadPdf() {
+const pdfOptions = [
+  { label: '完整版（含景點介紹）', icon: 'i-lucide-file-text', onSelect: () => downloadPdf('full') },
+  { label: '精簡版（行程、餐食、旅館）', icon: 'i-lucide-list', onSelect: () => downloadPdf('compact') }
+]
+async function downloadPdf(mode: 'full' | 'compact') {
   downloadingPdf.value = true
   try {
-    const res = await fetch(`/api/trips/${props.trip.slug}/pdf`)
+    const res = await fetch(`/api/trips/${props.trip.slug}/pdf${mode === 'compact' ? '?mode=compact' : ''}`)
     if (!res.ok) throw new Error('PDF 產生失敗')
     const blob = await res.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${props.trip.slug}.pdf`
+    a.download = `${props.trip.slug}${mode === 'compact' ? '-compact' : ''}.pdf`
     a.click()
     // 立刻 revoke 在部分瀏覽器（Safari/Firefox）會讓下載被取消
     setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -50,7 +58,7 @@ async function downloadPdf() {
 </script>
 
 <template>
-  <div>
+  <div :class="{ 'pdf-compact': compactPdf }">
     <!-- hero 高度跟首頁 hero 一致 -->
     <!-- PDF 裡壓成橫幅，不然首圖會吃掉整個第一頁。加 ! 是為了蓋過同樣會命中列印頁寬的 sm:min-h -->
     <div class="relative min-h-[560px] overflow-hidden sm:min-h-[680px] print:h-[250px] print:min-h-0!">
@@ -93,17 +101,19 @@ async function downloadPdf() {
     <div class="mx-auto max-w-[1200px] px-4 py-10 sm:px-6">
       <div class="mb-6 flex items-center justify-between gap-2">
         <AppBreadcrumb :items="crumbs" />
-        <UButton
-          color="neutral"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-download"
-          :loading="downloadingPdf"
-          class="print:hidden"
-          @click="downloadPdf"
-        >
-          下載 PDF
-        </UButton>
+        <UDropdownMenu :items="pdfOptions" :content="{ align: 'end' }">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-download"
+            trailing-icon="i-lucide-chevron-down"
+            :loading="downloadingPdf"
+            class="shrink-0 print:hidden"
+          >
+            下載 PDF
+          </UButton>
+        </UDropdownMenu>
       </div>
 
       <TripBatchesSection :trip-id="trip.id" :batches="trip.batches" />

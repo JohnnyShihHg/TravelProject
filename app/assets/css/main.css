@@ -65,4 +65,13 @@
     max-width: 260px;
     max-height: 260px;
   }
+
+  /* 精簡版 PDF：拿掉景點卡。景點名稱仍在每天標題下的路線裡；一天變短了，整天不拆頁 */
+  .pdf-compact [data-spot-cards] {
+    display: none;
+  }
+
+  .pdf-compact [data-day] {
+    break-inside: avoid;
+  }
 }

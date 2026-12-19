@@ -332,6 +332,66 @@ describe('server/utils/trip-import.ts (B9)', () => {
       cleanup()
     }
   })
+
+  it('compares site and PDF intros for reused spots, never overwrites, and fills only empty ones', async () => {
+    const { sqlite, cleanup } = openTempDb()
+    try {
+      sqlite.exec(LOCAL_SCHEMA_SQL)
+      const db = drizzle(sqlite, { schema })
+      sqlite.exec(`INSERT INTO spots (id, name, slug, description) VALUES
+        (1, '甲沙灘', 'beach-a', '網站原本寫的甲沙灘介紹。'), (2, '乙古鎮', 'town-b', NULL)`)
+      const payload = {
+        newSpots: [
+          { ref: 'a', name: '甲沙灘', slug: 'beach-a', description: 'PDF 寫的甲沙灘介紹，多了歷史。' },
+          { ref: 'b', name: '乙古鎮', slug: 'town-b', description: 'PDF 寫的乙古鎮介紹。' }
+        ],
+        trip: { title: '補足測試', summary: '摘要', days: 1 },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html: '', spotIds: ['a', 'b'] }] }]
+      }
+      const res = await validateTripImport(db, payload)
+      assert.deepEqual(res.errors, [])
+      const merge = res.warnings.filter(w => w.path.endsWith('.description') && w.message.includes('【網站版】'))
+      assert.equal(merge.length, 1)
+      assert.equal(merge[0].path, 'newSpots[0].description')
+      assert.ok(merge[0].message.includes('【網站版】網站原本寫的甲沙灘介紹。'))
+      assert.ok(merge[0].message.includes('【PDF 版】PDF 寫的甲沙灘介紹，多了歷史。'))
+
+      await applyTripImport(db, payload)
+      const rows = sqlite.prepare('SELECT id, description FROM spots ORDER BY id').all()
+      assert.equal(rows.length, 2)
+      assert.equal(rows[0].description, '網站原本寫的甲沙灘介紹。')
+      assert.equal(rows[1].description, 'PDF 寫的乙古鎮介紹。')
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('warns when the day text repeats a spot intro or is suspiciously long', async () => {
+    const { sqlite, cleanup } = openTempDb()
+    try {
+      sqlite.exec(LOCAL_SCHEMA_SQL)
+      const db = drizzle(sqlite, { schema })
+      const intro = '以柔軟潔白細膩的沙質著稱，適合散步踏浪與欣賞海灣日落。免費開放的空間與便利的交通也很受歡迎。'
+      sqlite.exec(`INSERT INTO spots (id, name, slug, description) VALUES (1, '甲沙灘', 'beach-a', '${intro}')`)
+      const check = async (html, spotIds = [1]) => (await validateTripImport(db, {
+        trip: { title: '行程', summary: '摘要', days: 1 },
+        blocks: [{ type: 'daily_itinerary', items: [{ kind: 'day', day: 1, title: 'D1', html, spotIds }] }]
+      })).warnings.filter(w => w.path.endsWith('.html')).map(w => w.message)
+
+      // 排版或標點不同也要認得出來
+      const repeated = await check(`<p><strong>甲沙灘</strong>：以柔軟潔白細膩的沙質著稱， 適合散步踏浪與欣賞海灣日落</p>`)
+      assert.equal(repeated.length, 1)
+      assert.ok(repeated[0].includes('重複了「甲沙灘」'))
+
+      assert.deepEqual(await check(''), [])
+      assert.deepEqual(await check('<p>請自付船夫小費，每位越盾20,000元。</p>'), [])
+      const long = await check(`<p>${'這一團的票券規定說明'.repeat(25)}</p>`)
+      assert.equal(long.length, 1)
+      assert.ok(long[0].includes('250 字'))
+    } finally {
+      cleanup()
+    }
+  })
 })
 
 describe('server/utils/trip-import-jobs.ts (B8)', () => {

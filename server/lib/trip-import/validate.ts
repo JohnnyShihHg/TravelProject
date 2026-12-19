@@ -40,7 +40,7 @@ export async function planPlaces(db: DB, input: Record<string, unknown>) {
   }
 
   const existingSpot = new Map<string, number>()
-  const existingSpotMeta = new Map<string, { id: number, name: string, destinationId: number | null }>()
+  const existingSpotMeta = new Map<string, { id: number, name: string, destinationId: number | null, description: string | null }>()
   for (const s of newSpots) {
     if (!isNonEmpty(s.ref)) continue
     const conds = [
@@ -51,7 +51,8 @@ export async function planPlaces(db: DB, input: Record<string, unknown>) {
     const hit = await db.select({
       id: spots.id,
       name: spots.name,
-      destinationId: spots.destinationId
+      destinationId: spots.destinationId,
+      description: spots.description
     }).from(spots).where(or(...conds)).get()
     if (hit) {
       existingSpot.set(s.ref, hit.id)
@@ -109,6 +110,49 @@ export async function rejectCountryWithItsCity(
       err(`trip.destinationIds[${i}]`, `已經放了「${city.name}」，不能再放它所屬的「${n.name}」（麵包屑會自動帶出國家），請拿掉「${n.name}」`)
     }
   })
+}
+
+/** 去掉標籤、空白與標點，只比對文字本身 */
+const compactText = (s: string) => s
+  .replace(/<[^>]*>/g, '').replace(/&(nbsp|amp|lt|gt|quot|#39);/g, '').replace(/[\s\p{P}\p{S}]/gu, '')
+
+/** 當天內文超過這個字數又有綁景點時，多半混進了景點介紹 */
+const DAY_TEXT_LIMIT = 200
+
+/**
+ * 景點介紹只放在景點資料裡，當天內文只留這一團專屬的資訊（小費、車程、退費規定…）。
+ * 內文又貼一次的話，同一天會在內文和景點卡各出現一份。
+ */
+async function warnSpotTextInDays(
+  db: DB,
+  plan: Awaited<ReturnType<typeof planPlaces>>,
+  days: { path: string, day: unknown, html: string, refs: (number | string)[] }[],
+  warn: (path: string, message: string) => void
+) {
+  const toId = (v: number | string) => isStr(v) ? plan.existingSpot.get(v) : v
+  const ids = [...new Set(days.flatMap(d => d.refs.map(toId)).filter(isPosInt))]
+  const rows = ids.length
+    ? await db.select({ id: spots.id, name: spots.name, description: spots.description }).from(spots).where(inArray(spots.id, ids)).all()
+    : []
+
+  for (const { path, day, html, refs } of days) {
+    const text = compactText(html)
+    if (!text || !refs.length) continue
+
+    const repeated = refs.flatMap((ref) => {
+      const row = rows.find(r => r.id === toId(ref))
+      const draft = plan.newSpots.find(s => s.ref === ref)
+      const sentences = [row?.description, draft?.description].filter(isStr)
+        .flatMap(d => d.split(/[。！？；\n]/)).map(compactText).filter(s => s.length >= 10)
+      const hits = new Set(sentences.filter(s => text.includes(s)))
+      return [...hits].join('').length >= 20 ? [row?.name ?? draft?.name ?? String(ref)] : []
+    })
+    if (repeated.length) {
+      warn(path, `第 ${day} 天的內文重複了${repeated.map(n => `「${n}」`).join('、')}的景點介紹，同一天會出現兩份；請從內文刪掉，介紹只留在景點的 description`)
+    } else if (text.length > DAY_TEXT_LIMIT) {
+      warn(path, `第 ${day} 天的內文有 ${text.length} 字，請確認裡面沒有景點介紹（介紹應放在景點的 description）；如果都是這一團專屬的提醒或規定就維持原樣`)
+    }
+  }
 }
 
 /**
@@ -273,7 +317,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     else {
       const seen = new Set<string>()
       const slugs = new Set<string>()
-      const existingSpotChecks: { path: string, spot: Record<string, unknown>, hit: { id: number, name: string, destinationId: number | null } }[] = []
+      const existingSpotChecks: { path: string, spot: Record<string, unknown>, hit: { id: number, name: string, destinationId: number | null, description: string | null } }[] = []
 
       input.newSpots.forEach((s, i) => {
         const p = `newSpots[${i}]`
@@ -341,6 +385,13 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
             }
           }
           warn(path, `景點「${String(spot.name)}」已存在（#${hit.id}），會沿用既有的並補上照片`)
+
+          // 介紹不自動覆蓋（可能是人工寫的，也可能別的行程正在用），把兩份都列出來讓 AI 合併後問使用者
+          const pdfText = isStr(spot.description) ? spot.description.trim() : ''
+          const siteText = hit.description?.trim() ?? ''
+          if (pdfText && siteText && !compactText(siteText).includes(compactText(pdfText))) {
+            warn(`${path}.description`, `景點「${hit.name}」（#${hit.id}）網站上已有介紹，匯入不會覆蓋。請比對兩份：以網站版為底，只補上缺少的特色與歷史，數字或說法互相矛盾時列出來問使用者，不要自己選；把修改前後給使用者看過、同意後，再用 update_spot 更新。\n【網站版】${siteText}\n【PDF 版】${pdfText}`)
+          }
         }
       }
     }
@@ -349,6 +400,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
   const tripSpotRefs: (number | string)[] = []
   // 綁到某一天（day.spotIds 或景點小卡）的景點，前台才會在那天顯示卡片
   const daySpotRefs = new Set<number | string>()
+  const dayTexts: { path: string, day: unknown, html: string, refs: (number | string)[] }[] = []
   let hasDailyItinerary = false
 
   const trip = input.trip
@@ -452,7 +504,8 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
             if (item.kind === 'day') {
               if (!isPosInt(item.day)) err(`${ip}.day`, '天數必須是正整數')
               if (!isNonEmpty(item.title)) err(`${ip}.title`, '請填寫當天標題')
-              if (!isStr(item.html)) err(`${ip}.html`, '請提供當天內文 HTML')
+              if (!isStr(item.html)) err(`${ip}.html`, '請提供當天內文 HTML（沒有這一團專屬的資訊就給空字串）')
+              else if (Array.isArray(item.spotIds)) dayTexts.push({ path: `${ip}.html`, day: item.day, html: item.html, refs: item.spotIds.filter(isPlaceRef) })
               if (item.spotIds !== undefined) {
                 if (!Array.isArray(item.spotIds)) {
                   err(`${ip}.spotIds`, '必須是陣列')
@@ -526,6 +579,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
       warn('trip.spotIds', `${unbound.map(v => `「${nameOf(v)}」`).join('、')}只掛在整趟行程，沒有綁到任何一天，前台的每日行程不會顯示這些景點的卡片；請依 PDF 路線填入造訪當天的 day.spotIds`)
     }
   }
+  await warnSpotTextInDays(db, plan, dayTexts, warn)
   if (Array.isArray(input.newSpots)) {
     input.newSpots.forEach((s, i) => {
       if (isObj(s) && isNonEmpty(s.ref) && !daySpotRefs.has(s.ref) && !tripSpotRefs.includes(s.ref)) {

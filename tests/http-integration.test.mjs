@@ -318,4 +318,13 @@ describe('HTTP integration against .output/server/index.mjs', () => {
       assert.ok(Array.isArray(item.spots))
     }
   })
+
+  it('renders the compact print mode only with ?pdf=compact', async () => {
+    const trips = await (await fetch(`${baseUrl}/api/trips`)).json()
+    const { slug } = (Array.isArray(trips) ? trips : trips.items ?? trips.trips)[0]
+    const full = await (await fetch(`${baseUrl}/trips/${slug}`)).text()
+    const compact = await (await fetch(`${baseUrl}/trips/${slug}?pdf=compact`)).text()
+    assert.ok(!full.includes('class="pdf-compact"'))
+    assert.ok(compact.includes('class="pdf-compact"'))
+  })
 })

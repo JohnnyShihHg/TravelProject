@@ -8,6 +8,8 @@ import { trips } from '../../../database/schema'
  * 直接導到這個行程自己的公開網址印成 PDF —— 這樣排版永遠跟訪客實際看到的頁面一致，
  * 不用另外維護一份 PDF 專用樣板。
  *
+ * ?mode=compact 是精簡版：不印景點卡，只留行程、餐食與旅館（見 main.css 的 .pdf-compact）。
+ *
  * 前提：Cloudflare 帳號要先開通 Browser Rendering（付費功能），並在 wrangler.jsonc
  * 設定 `browser` binding，本機 `wrangler dev` 模擬不出來，要用 `wrangler dev --remote`
  * 或直接對已部署環境測試。
@@ -32,7 +34,8 @@ export default defineEventHandler(async (event) => {
   }
 
   const { siteUrl } = useRuntimeConfig(event).public
-  const tripUrl = `${siteUrl}/trips/${slug}`
+  const compact = getQuery(event).mode === 'compact'
+  const tripUrl = `${siteUrl}/trips/${slug}${compact ? '?pdf=compact' : ''}`
 
   // 型別套件只有 devDependency，執行期用動態 import 避免本機沒開 Browser Rendering 時
   // 連 import 都失敗（例如本機 dev 環境）。
@@ -62,7 +65,7 @@ export default defineEventHandler(async (event) => {
     const pdf = await page.pdf({ format: 'A4', printBackground: true })
 
     setResponseHeader(event, 'content-type', 'application/pdf')
-    setResponseHeader(event, 'content-disposition', `attachment; filename="${slug}.pdf"`)
+    setResponseHeader(event, 'content-disposition', `attachment; filename="${slug}${compact ? '-compact' : ''}.pdf"`)
     return pdf
   } finally {
     await browser.close()

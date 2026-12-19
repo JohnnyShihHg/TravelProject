@@ -38,6 +38,7 @@ const rows = computed(() => {
       <template v-for="row in rows" :key="row.key">
         <div
           v-if="row.kind === 'day'"
+          data-day
           class="rounded-xl border border-gray-100 p-4 shadow-sm print:box-decoration-clone print:shadow-none"
           :class="(row.day.spots?.length ?? 0) > 1 ? '' : 'print:break-inside-avoid'"
         >
@@ -70,7 +71,7 @@ const rows = computed(() => {
           <div v-if="row.day.html?.trim()" class="prose prose-base mt-3 max-w-none" v-html="prepareRichHtml(row.day.html)" />
 
           <!-- 當天景點照片與介紹：網頁最多露出 4 行、可展開；PDF 一律完整且不斷裂 -->
-          <div v-if="row.day.spots?.length" class="mt-4 space-y-3">
+          <div v-if="row.day.spots?.length" data-spot-cards class="mt-4 space-y-3">
             <div
               v-for="(spot, si) in row.day.spots"
               :key="`spot-${spot.id}-${si}`"
@@ -138,7 +139,7 @@ const rows = computed(() => {
           </div>
         </div>
 
-        <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-3 print:grid-cols-1">
+        <div v-else data-spot-cards class="grid grid-cols-1 gap-4 sm:grid-cols-3 print:grid-cols-1">
           <TripSpotTeaserCard
             v-for="card in row.cards"
             :key="card.id"

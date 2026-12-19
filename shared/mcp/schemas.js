@@ -39,7 +39,7 @@ export function createSchemas(z) {
           kind: z.literal('day'),
           day: z.number().int().positive(),
           title: z.string().describe('當天路線，例如「峴港 → 會安古鎮」'),
-          html: z.string().describe('當天行程概要、交通移動、時間安排與注意事項 HTML（不重複寫景點介紹；景點詳細介紹放在對應景點的 description）'),
+          html: z.string().describe('預設給空字串。只放這一團專屬的資訊 HTML（注意事項、小費、車程、含不含門票、贈品、退費規定）；景點介紹放在對應景點的 description，不要寫在這裡'),
           spotIds: z.array(placeRef).optional().describe('當天依路線順序造訪的所有景點（既有填數字 id，新建填 newSpots 的 ref），前台會自動顯示景點路線、照片與完整介紹'),
           meals: meals.optional(),
           hotel: z.string().optional()

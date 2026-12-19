@@ -113,12 +113,15 @@ export async function applyTripImport(db: DB, payload: TripImportPayload, import
         createdSpotIds.push(id)
         spotIdByRef.set(s.ref, id)
       } else {
-        // 既有景點：照片掛到景點實際所在的地點；封面只在原本沒有時才補上，不覆蓋人工挑過的
-        const existing = await db.select({ cover: spots.coverMediaId, destinationId: spots.destinationId })
+        // 既有景點：照片掛到景點實際所在的地點；封面與介紹只在原本沒有時才補上，不覆蓋人工填過的
+        const existing = await db.select({ cover: spots.coverMediaId, destinationId: spots.destinationId, description: spots.description })
           .from(spots).where(eq(spots.id, id)).get()
         actualDestId = existing?.destinationId ?? requestedDestId
         if (s.coverMediaId && !existing?.cover) {
           await db.update(spots).set({ coverMediaId: s.coverMediaId }).where(eq(spots.id, id)).run()
+        }
+        if (s.description?.trim() && !existing?.description?.trim()) {
+          await db.update(spots).set({ description: s.description.trim() }).where(eq(spots.id, id)).run()
         }
       }
       // 照片掛到景點與它實際所在的地點，景點頁、地點頁的相簿就會自動出現，其他行程也能重複使用
