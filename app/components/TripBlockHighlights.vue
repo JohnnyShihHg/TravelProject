@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RichTextBlockData } from '~/types/trip'
+import { prepareRichHtml } from '#shared/utils/rich-html'
 
 defineProps<{ data: RichTextBlockData }>()
 </script>
@@ -11,9 +12,9 @@ defineProps<{ data: RichTextBlockData }>()
       <span class="text-xl font-semibold sm:text-2xl">行程亮點</span>
     </div>
 
-    <div class="rounded-xl border border-primary/20 bg-primary/5 p-5">
+    <div class="rounded-xl border border-primary/20 bg-primary/5 p-5 print:box-decoration-clone">
       <!-- eslint-disable-next-line vue/no-v-html -->
-      <div class="prose prose-base max-w-none" v-html="data.html" />
+      <div class="prose prose-base max-w-none" v-html="prepareRichHtml(data.html)" />
     </div>
   </div>
 </template>

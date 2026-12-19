@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import type { DailyItineraryBlockData, DailyItineraryDay, SpotCardItem } from '~/types/trip'
+import { prepareRichHtml } from '#shared/utils/rich-html'
 
 const props = defineProps<{ data: DailyItineraryBlockData }>()
+
+const MEALS = [
+  { key: 'breakfast', label: '早餐' },
+  { key: 'lunch', label: '午餐' },
+  { key: 'dinner', label: '晚餐' }
+] as const
 
 // 連續的景點小卡併成同一列並排，不然一天插三張就是三張整寬大圖往下疊
 type Row = { kind: 'day', key: string, day: DailyItineraryDay } | { kind: 'spots', key: string, cards: SpotCardItem[] }
@@ -31,8 +38,8 @@ const rows = computed(() => {
       <template v-for="row in rows" :key="row.key">
         <div
           v-if="row.kind === 'day'"
-          class="rounded-xl border border-gray-100 p-4 shadow-sm print:shadow-none"
-          :class="row.day.spots?.length ? '' : 'print:break-inside-avoid'"
+          class="rounded-xl border border-gray-100 p-4 shadow-sm print:box-decoration-clone print:shadow-none"
+          :class="(row.day.spots?.length ?? 0) > 1 ? '' : 'print:break-inside-avoid'"
         >
           <div class="print:break-inside-avoid print:break-after-avoid">
             <div class="flex items-start gap-3">
@@ -60,9 +67,9 @@ const rows = computed(() => {
           </div>
 
           <!-- eslint-disable-next-line vue/no-v-html -->
-          <div v-if="row.day.html?.trim()" class="prose prose-base mt-3 max-w-none" v-html="row.day.html" />
+          <div v-if="row.day.html?.trim()" class="prose prose-base mt-3 max-w-none" v-html="prepareRichHtml(row.day.html)" />
 
-          <!-- 當天景點照片與完整介紹（網頁與 PDF 皆完整展開、不斷裂） -->
+          <!-- 當天景點照片與介紹：網頁最多露出 4 行、可展開；PDF 一律完整且不斷裂 -->
           <div v-if="row.day.spots?.length" class="mt-4 space-y-3">
             <div
               v-for="(spot, si) in row.day.spots"
@@ -99,28 +106,34 @@ const rows = computed(() => {
                     <UIcon name="i-lucide-arrow-right" class="size-3" />
                   </NuxtLink>
                 </div>
-                <p v-if="spot.description" class="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-gray-600">
-                  {{ spot.description }}
-                </p>
+                <ExpandableText
+                  v-if="spot.description"
+                  :text="spot.description"
+                  :label="spot.name"
+                  class="mt-1.5 text-sm leading-relaxed text-gray-600"
+                />
               </div>
             </div>
           </div>
 
-          <div class="mt-4 grid grid-cols-1 gap-2 border-t border-gray-100 pt-3 text-sm text-gray-500 sm:grid-cols-2 print:break-inside-avoid">
-            <div class="flex items-start gap-1.5">
+          <div class="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 border-t border-gray-100 pt-3 text-sm text-gray-600 xl:grid-cols-[3fr_2fr] print:grid-cols-1 print:break-inside-avoid print:break-before-avoid">
+            <div class="flex items-start gap-2">
               <UIcon name="i-lucide-utensils" class="mt-0.5 size-4 shrink-0 text-gray-400" />
-              <div>
-                <span class="font-medium text-gray-700">餐食：</span>
-                早餐 {{ row.day.meals.breakfast || '敬請自理' }}｜
-                午餐 {{ row.day.meals.lunch || '敬請自理' }}｜
-                晚餐 {{ row.day.meals.dinner || '敬請自理' }}
-              </div>
+              <span class="shrink-0 font-medium text-gray-700">餐食</span>
+              <!-- 三餐各佔一行、餐名對齊；內容太長時換行也會縮排在自己那一欄 -->
+              <dl class="grid min-w-0 flex-1 grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+                <template v-for="meal in MEALS" :key="meal.key">
+                  <dt class="text-gray-400">
+                    {{ meal.label }}
+                  </dt>
+                  <dd>{{ row.day.meals[meal.key] || '敬請自理' }}</dd>
+                </template>
+              </dl>
             </div>
-            <div class="flex items-start gap-1.5">
+            <div class="flex items-start gap-2">
               <UIcon name="i-lucide-bed" class="mt-0.5 size-4 shrink-0 text-gray-400" />
-              <div>
-                <span class="font-medium text-gray-700">旅館：</span>{{ row.day.hotel || '未指定' }}
-              </div>
+              <span class="shrink-0 font-medium text-gray-700">旅館</span>
+              <span class="min-w-0 flex-1">{{ row.day.hotel || '未指定' }}</span>
             </div>
           </div>
         </div>

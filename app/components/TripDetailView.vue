@@ -108,11 +108,11 @@ async function downloadPdf() {
 
       <TripBatchesSection :trip-id="trip.id" :batches="trip.batches" />
 
-      <div v-if="flightBlock" class="mt-10 md:mt-40">
+      <div v-if="flightBlock" class="mt-10 md:mt-40 print:mt-10!">
         <TripBlockFlight :data="(flightBlock.data as FlightBlockData)" />
       </div>
 
-      <article :class="flightBlock ? 'mt-10' : 'mt-10 md:mt-40'">
+      <article :class="flightBlock ? 'mt-10' : 'mt-10 md:mt-40 print:mt-10!'">
         <TripContentBlocks :blocks="trip.blocks" />
 
         <div v-if="gallery.length" class="mt-10">

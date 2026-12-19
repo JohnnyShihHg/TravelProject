@@ -6,10 +6,63 @@
   display: block;
   border-radius: 0.5rem;
   /* 照原圖比例顯示，不裁切（PDF 匯入的圖常是方形或直式海報，裁成 3:2 會切掉標題）；
-     直式圖限制高度，避免一張圖佔滿整個畫面 */
+     限制寬高，避免一張圖佔滿整個畫面 */
   width: auto;
-  max-width: min(600px, 100%);
-  max-height: 600px;
+  max-width: min(480px, 100%);
+  max-height: 420px;
   height: auto;
   margin: 1.5rem auto;
+}
+
+/* 連續的圖片（例如飯店照）併成一排，見 shared/utils/rich-html.ts */
+.prose .prose-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+}
+
+.prose .prose-gallery img {
+  flex: 0 1 calc(50% - 0.375rem);
+  min-width: 0;
+  max-width: 340px;
+  max-height: 340px;
+  margin: 0;
+  object-fit: contain;
+}
+
+@media (min-width: 640px) {
+  .prose .prose-gallery[data-count="3"] img {
+    flex-basis: calc((100% - 1.5rem) / 3);
+  }
+}
+
+/* 下載 PDF：每頁上下留白；第一頁的首圖要貼齊紙張上緣 */
+@page {
+  margin: 12mm 0;
+}
+
+@page :first {
+  margin-top: 0;
+}
+
+@media print {
+  .prose :is(p, li, img, .prose-gallery) {
+    break-inside: avoid;
+  }
+
+  .prose :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+
+  .prose img {
+    max-height: 300px;
+  }
+
+  .prose .prose-gallery img {
+    max-width: 260px;
+    max-height: 260px;
+  }
 }
