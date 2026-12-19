@@ -1,5 +1,6 @@
 import { eq, inArray } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { destinations, media, spots } from '../../../database/schema'
 import { setMediaLinks } from '../../../utils/media-links'
 import { requirePositiveIntParam } from '../../../utils/request'
@@ -12,7 +13,10 @@ interface UpdateMediaBody {
 }
 
 // 掛上關聯之後，對應的 /destinations/[slug]、/spots/[slug] 相簿會自動出現這張照片
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler((event) => {
+  const id = requirePositiveIntParam(event, 'id')
+  return { tables: { mediaDestinations: ['mediaId', id], mediaSpots: ['mediaId', id] } }
+}, async (event) => {
   const id = requirePositiveIntParam(event, 'id')
   const body = (await readBody<UpdateMediaBody>(event)) ?? {}
 

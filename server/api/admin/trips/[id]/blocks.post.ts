@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
+import { defineAuditedHandler } from '../../../../utils/audit'
 import { contentBlocks, CONTENT_BLOCK_TYPES, trips } from '../../../../database/schema'
 import type { ContentBlockType } from '../../../../database/schema'
 import { defaultBlockData } from '../../../../utils/content-blocks'
@@ -12,7 +13,7 @@ interface CreateBlockBody {
   data?: unknown
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { contentBlocks: ['tripId', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const tripId = requirePositiveIntParam(event, 'id')
   const body = await readBody<Partial<CreateBlockBody>>(event)
 

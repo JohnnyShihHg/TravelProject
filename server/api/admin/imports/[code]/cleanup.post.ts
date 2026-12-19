@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
+import { defineAuditedHandler } from '../../../../utils/audit'
 import { media, tripImports, tripImportMedia } from '../../../../database/schema'
 import { deleteStoredImage } from '../../../../utils/media'
 import { findImportByCode, findUnusedMedia, dropImagesFromContent } from '../../../../utils/trip-import-jobs'
@@ -14,7 +15,7 @@ interface CleanupBody {
  * （例如純圖片 PDF 的整頁投影片，AI 另外裁了照片來用）。
  * 只在已經建出行程之後才能執行：還沒建行程時所有圖片都「沒用到」，會被全部刪光。
  */
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({ tables: { media: 'all', mediaDestinations: 'all', mediaSpots: 'all' } }), async (event) => {
   const body = (await readBody<CleanupBody>(event).catch(() => null)) ?? {}
   const db = getDB(event)
   const job = await findImportByCode(db, getRouterParam(event, 'code') ?? '')

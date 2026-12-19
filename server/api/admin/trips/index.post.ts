@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { trips, tripTags, tags } from '../../../database/schema'
 import { slugify, fallbackSlug, ensureUniqueSlug } from '../../../utils/slug'
 import { setTripDestinations, setTripSpots } from '../../../utils/places'
@@ -16,7 +17,7 @@ interface CreateTripBody {
   spotIds?: number[]
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({ tables: {}, createdTripId: r => (r as { id: number }).id }), async (event) => {
   const body = (await readBody<CreateTripBody>(event)) ?? ({} as CreateTripBody)
   if (typeof body.title !== 'string' || !body.title.trim()) {
     throw createError({ statusCode: 400, statusMessage: '請填寫行程標題' })

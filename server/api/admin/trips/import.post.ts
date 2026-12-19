@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { trips } from '../../../database/schema'
 import { validateTripImport, applyTripImport, type TripImportPayload } from '../../../utils/trip-import'
 import { findImportByCode } from '../../../utils/trip-import-jobs'
@@ -11,7 +12,10 @@ import { findImportByCode } from '../../../utils/trip-import-jobs'
  * - 行程一律建成草稿，發布必須由人到後台按；newDestinations / newSpots 會直接建立（同名或同代稱的沿用既有）。
  * - 帶 importCode 時，同一份 PDF 已經建過行程就回 409，不會建出第二個。
  */
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({
+  tables: { destinations: 'all', spots: 'all', mediaDestinations: 'all', mediaSpots: 'all', tripImports: 'all' },
+  createdTripId: r => (r as { tripId?: number }).tripId
+}), async (event) => {
   const body = await readBody<TripImportPayload & { dryRun?: boolean }>(event)
   const db = getDB(event)
 

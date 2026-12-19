@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { destinations, spots, tripDestinations } from '../../../database/schema'
 import { requirePositiveIntParam } from '../../../utils/request'
 
@@ -8,7 +9,10 @@ import { requirePositiveIntParam } from '../../../utils/request'
 //   spots.destination_id → SET NULL（景點變成沒有所在地）
 //   子城市的 parent_id → SET NULL（城市變成孤兒）
 // 所以還被使用中就直接擋下並說明卡在哪裡，不做靜默的連鎖刪除。
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler((event) => {
+  const id = requirePositiveIntParam(event, 'id')
+  return { tables: { destinations: ['id', id], mediaDestinations: ['destinationId', id] } }
+}, async (event) => {
   const id = requirePositiveIntParam(event, 'id')
 
   const db = getDB(event)

@@ -1,5 +1,6 @@
 import { eq, and } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
+import { defineAuditedHandler } from '../../../../utils/audit'
 import { media, tripImages, trips } from '../../../../database/schema'
 import { requirePositiveIntParam } from '../../../../utils/request'
 
@@ -8,7 +9,7 @@ interface AttachImageBody {
   isCover?: boolean
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { tripImages: ['tripId', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const tripId = requirePositiveIntParam(event, 'id')
   const body = await readBody<Partial<AttachImageBody>>(event)
   if (!Number.isInteger(body?.mediaId) || (body.mediaId as number) <= 0) {

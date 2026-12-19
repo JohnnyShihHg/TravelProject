@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { trips, tripTags, tags } from '../../../database/schema'
 import { enrichTripDetail } from '../../../utils/trips'
 import { setTripDestinations, setTripSpots } from '../../../utils/places'
@@ -23,7 +24,10 @@ interface UpdateTripBody {
   spotIds?: number[]
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler((event) => {
+  const id = requirePositiveIntParam(event, 'id')
+  return { tables: { trips: ['id', id], tripDestinations: ['tripId', id], tripSpots: ['tripId', id], tripTags: ['tripId', id] } }
+}, async (event) => {
   const id = requirePositiveIntParam(event, 'id')
   const body = (await readBody<UpdateTripBody>(event)) ?? {}
 

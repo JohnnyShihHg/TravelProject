@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { destinations } from '../../../database/schema'
 import { slugify, fallbackSlug, ensureUniqueSlug } from '../../../utils/slug'
 
@@ -13,7 +14,7 @@ interface CreateDestinationBody {
   rank?: number
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({ tables: { destinations: 'all' } }), async (event) => {
   const body = await readBody<CreateDestinationBody>(event)
   const name = body.name?.trim()
   if (!name) throw createError({ statusCode: 400, statusMessage: '請填寫名稱' })

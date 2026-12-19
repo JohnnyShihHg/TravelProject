@@ -218,3 +218,21 @@ export const contactSubmissions = sqliteTable('contact_submissions', {
   isRead: integer('is_read', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull().default(sql`(current_timestamp)`)
 })
+
+// 每次後台或 AI（MCP）寫入時，記下資料列修改前後的差異，用來查看與復原
+// （見 server/lib/changes）。刻意不設外鍵：資料被刪掉之後紀錄必須留著才能復原。
+export const changeLog = sqliteTable('change_log', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  // 同一次操作可能打很多支 API（例如批次調價），用同一個 id 串起來，復原時一起復原
+  operationId: text('operation_id').notNull(),
+  source: text('source', { enum: ['mcp', 'admin'] }).notNull(),
+  // MCP 工具的名稱（中文標題）；後台頁面的修改沒有
+  action: text('action'),
+  summary: text('summary').notNull(), // JSON string[]，給人看的說明
+  changes: text('changes').notNull(), // JSON Change[]，見 server/lib/changes/diff.ts
+  undoable: integer('undoable', { mode: 'boolean' }).notNull().default(true),
+  // 這次操作是在復原哪一次
+  undoOf: text('undo_of'),
+  undoneAt: text('undone_at'),
+  createdAt: text('created_at').notNull().default(sql`(current_timestamp)`)
+})

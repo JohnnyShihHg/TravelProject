@@ -1,5 +1,6 @@
 import { eq, and, ne } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { tags } from '../../../database/schema'
 import { assertValidSlug, requirePositiveIntParam } from '../../../utils/request'
 
@@ -8,7 +9,7 @@ interface UpdateTagBody {
   slug?: string
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { tags: ['id', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const id = requirePositiveIntParam(event, 'id')
   const body = (await readBody<UpdateTagBody>(event)) ?? {}
 

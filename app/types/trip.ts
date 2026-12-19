@@ -74,6 +74,18 @@ export interface DestinationWithCounts extends Destination {
   upcomingCount: number
 }
 
+/** 一次修改（後台或 AI），/api/admin/changes 回傳 */
+export interface ChangeOperation {
+  operationId: string
+  source: 'mcp' | 'admin'
+  action: string | null
+  summary: string[]
+  undoable: boolean
+  undoneAt: string | null
+  undoOf: string | null
+  createdAt: string
+}
+
 /** 後台目的地清單，比公開版多帶「被誰用到」的數量，刪除前才知道會影響什麼 */
 export interface AdminDestination extends Destination {
   coverMediaId: number | null

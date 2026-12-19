@@ -1,5 +1,6 @@
 import { eq, and, ne } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { spots, destinations, media } from '../../../database/schema'
 import { assertValidSlug, requirePositiveIntParam } from '../../../utils/request'
 
@@ -15,7 +16,10 @@ interface UpdateSpotBody {
   coverMediaId?: number | null
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler((event) => {
+  const id = requirePositiveIntParam(event, 'id')
+  return { tables: { spots: ['id', id], mediaSpots: ['spotId', id] } }
+}, async (event) => {
   const id = requirePositiveIntParam(event, 'id')
   const body = (await readBody<UpdateSpotBody>(event)) ?? {}
 

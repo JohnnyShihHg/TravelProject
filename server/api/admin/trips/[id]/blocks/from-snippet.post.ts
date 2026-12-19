@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../../utils/db'
+import { defineAuditedHandler } from '../../../../../utils/audit'
 import { contentBlocks, contentSnippets, trips } from '../../../../../database/schema'
 import { defaultBlockData } from '../../../../../utils/content-blocks'
 import { requirePositiveIntParam } from '../../../../../utils/request'
@@ -8,7 +9,7 @@ interface FromSnippetBody {
   snippetId: number
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { contentBlocks: ['tripId', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const tripId = requirePositiveIntParam(event, 'id')
   const body = await readBody<Partial<FromSnippetBody>>(event)
   if (!Number.isInteger(body?.snippetId) || (body.snippetId as number) <= 0) {

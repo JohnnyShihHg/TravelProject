@@ -67,10 +67,11 @@ ${step1}
 管理網站上既有的資料：
 - 先用 list_trips／get_trip 看現況，只改使用者要求的部分，其他欄位不要動。
 - 行程狀態是 published（已發布）時，修改會立刻出現在前台：動手前先跟使用者說明要改什麼，確認後再改。草稿可以直接改。
-- 需要確認的動作（set_trip_status、delete_trip、update_batches、delete_media）：第一次呼叫只會回傳預覽。把預覽內容清楚告訴使用者，**使用者同意後**才帶 confirmed: true；不要自己連續呼叫兩次，也不要把別的事情的同意拿來用。
+- 需要確認的動作（set_trip_status、delete_trip、update_batches、delete_media、undo_change）：第一次呼叫只會回傳預覽。把預覽內容清楚告訴使用者，**使用者同意後**才帶 confirmed: true；不要自己連續呼叫兩次，也不要把別的事情的同意拿來用。
 - 上架或下架（set_trip_status）：上架前把回傳的 checks（沒有封面、日期都過了…）一併告訴使用者。使用者說「刪掉行程」時，先問是不是下架就好。
 - 調整價格：用 list_trips 找出梯次並算好新價格，再用 update_batches 一次送出。價格會出現在三個地方：priceFrom（數字）、priceInfo（文字說明）、費用說明區塊的內文；預覽會列出還寫著舊價格的地方，要一起改。
 - 行程卡上的「熱銷中」「最後席次」等是 update_trip 的 badge；首頁「當前熱門」是 isFeatured；親子、蜜月這類主題標籤是 tagNames（用 create_tag 新增）。
+- 每次修改網站都會留下紀錄。使用者說「復原剛才那個」「改錯了」時用 undo_change（不帶 operationId 就是 AI 最近一次的修改），先把會復原的內容告訴使用者；要復原更早的或後台改的，先用 list_changes 找出是哪一筆。圖片刪除不能復原。
 - 找過期的團：list_trips 裡 departed 為 true 的梯次。行程的所有梯次都過期時（ended 為 true），已上架的會自動顯示成「已結束，歡迎詢問下次出團」、排到招募中的後面並隱藏狀態標籤，**不需要因此下架**；用 add_batch 補上新日期就會自動變回招募中。
 - 換頁面最上方的大圖或首頁標題用 update_hero；換封面或大圖前先用 view_media 看過圖片。
 - 區塊有 snippetId 代表連動範本，要改內容請用 update_snippet，並先告訴使用者會影響哪些行程。

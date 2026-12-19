@@ -166,4 +166,19 @@ export const LOCAL_SCHEMA_SQL = `
     is_read INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (current_timestamp)
   );
+
+  CREATE TABLE IF NOT EXISTS change_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    action TEXT,
+    summary TEXT NOT NULL,
+    changes TEXT NOT NULL,
+    undoable INTEGER NOT NULL DEFAULT 1,
+    undo_of TEXT,
+    undone_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (current_timestamp)
+  );
+
+  CREATE INDEX IF NOT EXISTS change_log_operation_idx ON change_log(operation_id);
 `

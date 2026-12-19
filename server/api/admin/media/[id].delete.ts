@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import {
   media, tripImages, destinations, spots, trips,
   heroImages, heroContent, contentBlocks, contentSnippets
@@ -40,7 +41,10 @@ function isMediaUsedInBlockData(raw: string, mediaId: number, r2Key: string, url
 
 // media 被多個地方指到（外鍵 CASCADE／SET NULL，或 JSON 內文／景點小卡），
 // 還在使用中就擋下來，說明是哪些內容在用它。
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler((event) => {
+  const id = requirePositiveIntParam(event, 'id')
+  return { tables: { media: ['id', id], mediaDestinations: ['mediaId', id], mediaSpots: ['mediaId', id] } }
+}, async (event) => {
   const id = requirePositiveIntParam(event, 'id')
 
   const db = getDB(event)

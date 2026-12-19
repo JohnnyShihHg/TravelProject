@@ -65,7 +65,7 @@ export function registerManageTools(server, {
 
   server.registerTool('delete_trip', {
     title: '刪除行程',
-    description: '永久刪除一個行程（連同梯次與內容區塊，不能復原）。只能刪草稿，已上架的要先下架。多半時候下架就夠了，先問使用者是不是要下架。景點、地點與圖片會保留。',
+    description: '刪除一個行程（連同梯次與內容區塊）。誤刪可以用 undo_change 復原。只能刪草稿，已上架的要先下架。多半時候下架就夠了，先問使用者是不是要下架。景點、地點與圖片會保留。',
     annotations: { destructiveHint: true },
     inputSchema: { tripId: id, confirmed }
   }, async ({ tripId, confirmed: ok }) => {
@@ -73,7 +73,7 @@ export function registerManageTools(server, {
     if (!t) return fail(`找不到行程 #${tripId}`)
     if (t.status === 'published') return fail(`「${t.title}」還在上架中，要先用 set_trip_status 下架才能刪除`)
     const summary = { trip: { id: t.id, title: t.title }, batches: t.batches?.length ?? 0, blocks: t.blocks?.length ?? 0 }
-    if (!ok) return needConfirm({ ...summary, warning: '刪除後不能復原' })
+    if (!ok) return needConfirm(summary)
     const r = await send('DELETE', `/api/admin/trips/${tripId}`)
     return r.ok ? json({ executed: true, deleted: summary }) : failed(r, '刪除')
   })

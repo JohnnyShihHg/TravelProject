@@ -1,4 +1,5 @@
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { contentSnippets, CONTENT_BLOCK_TYPES } from '../../../database/schema'
 import type { ContentBlockType } from '../../../database/schema'
 import { sanitizeBlockData } from '../../../utils/sanitize-html-content'
@@ -11,7 +12,7 @@ interface CreateSnippetBody {
   mode?: 'copy' | 'reference'
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({ tables: { contentSnippets: 'all' } }), async (event) => {
   const body = await readBody<CreateSnippetBody>(event)
 
   if (!body.name?.trim()) throw createError({ statusCode: 400, statusMessage: '請填寫範本名稱' })

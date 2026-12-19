@@ -84,7 +84,9 @@ describe('shared/mcp/tools.js & schemas.js', () => {
       'list_media',
       'view_media',
       'update_media_links',
-      'delete_media'
+      'delete_media',
+      'list_changes',
+      'undo_change'
     ]
     for (const name of expectedTools) {
       assert.ok(server.tools.has(name), `missing tool: ${name}`)

@@ -1,10 +1,11 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../../utils/db'
+import { defineAuditedHandler } from '../../../../utils/audit'
 import { batches, trips } from '../../../../database/schema'
 import { pickBatchFields } from '../../../../utils/batch-input'
 import { requirePositiveIntParam } from '../../../../utils/request'
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { batches: ['tripId', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const tripId = requirePositiveIntParam(event, 'id')
   const body = pickBatchFields(await readBody(event))
   if (!body.departureDate || !body.returnDate) {

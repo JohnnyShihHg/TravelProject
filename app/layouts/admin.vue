@@ -26,7 +26,8 @@ const navGroups: NavGroup[] = [
   {
     title: '總覽',
     items: [
-      { label: '儀表板', to: '/admin', icon: 'i-lucide-layout-dashboard', match: p => p === '/admin' }
+      { label: '儀表板', to: '/admin', icon: 'i-lucide-layout-dashboard', match: p => p === '/admin' },
+      { label: '修改紀錄', to: '/admin/history', icon: 'i-lucide-history', match: p => p.startsWith('/admin/history') }
     ]
   },
   {

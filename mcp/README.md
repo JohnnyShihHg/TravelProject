@@ -37,7 +37,7 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 | `list_trips`、`get_trip` | 列出行程、讀取一個行程的完整內容（區塊、梯次都帶 id） |
 | `update_trip` | 改行程標題、摘要、天數、SEO、卡片標籤（熱銷中…）、首頁精選、排序、主題標籤、地點、景點 |
 | `set_trip_status` | 上架或下架（先預覽，確認後才執行） |
-| `delete_trip` | 永久刪除草稿行程（先預覽，確認後才執行；上架中的要先下架） |
+| `delete_trip` | 刪除草稿行程（先預覽，確認後才執行；上架中的要先下架） |
 | `update_batches` | 一次修改多個梯次，例如批次調價（先列修改前後對照，確認後才執行） |
 | `update_trip_images` | 設封面、加入或移出相簿 |
 | `add_block`、`update_block`、`delete_block`、`reorder_blocks` | 新增、整塊替換、刪除、排序內容區塊 |
@@ -48,10 +48,11 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 | `get_hero`、`update_hero` | 各頁最上方的大圖、首頁標題與社群分享圖 |
 | `list_snippets`、`create_snippet`、`update_snippet`、`delete_snippet`、`add_block_from_snippet` | 可重複使用的內容範本 |
 | `list_media`、`view_media`、`update_media_links`、`delete_media` | 圖片庫（刪除只限沒有使用中的，先預覽再執行） |
+| `list_changes`、`undo_change` | 查看修改紀錄、復原一次修改（先預覽再執行；圖片刪除不能復原） |
 | `import_trip` | 一次建立行程（可同時新建地點、景點），先 `dryRun: true` 檢查再正式送出 |
 | `cleanup_import` | 行程建好後，刪掉這次匯入上傳、但網站上沒有任何地方用到的圖片（例如純圖片 PDF 的整頁投影片） |
 
-上下架、刪除行程、批次調價、刪除圖片都是兩段式：第一次呼叫只回傳預覽，使用者同意後 AI 再帶 `confirmed: true` 才會執行。修改已上架的行程會立刻出現在前台，MCP 的說明要求 AI 先跟使用者確認。客人諮詢（姓名、電話）刻意不開放給 MCP。內容規則寫在 `shared/mcp/tools.js`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
+上下架、刪除行程、批次調價、刪除圖片、復原修改都是兩段式：第一次呼叫只回傳預覽，使用者同意後 AI 再帶 `confirmed: true` 才會執行。修改已上架的行程會立刻出現在前台，MCP 的說明要求 AI 先跟使用者確認。客人諮詢（姓名、電話）刻意不開放給 MCP。內容規則寫在 `shared/mcp/tools.js`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
 
 ## 安裝
 

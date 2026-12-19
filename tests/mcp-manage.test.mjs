@@ -161,4 +161,58 @@ describe('MCP 管理工具', () => {
     await call('update_trip', { tripId: 1, badge: null, isFeatured: false })
     assert.deepEqual(writes[0].body, { badge: null, isFeatured: false })
   })
+
+  it('tags every request of one tool call with the same operation, and different calls differently', async () => {
+    const seen = []
+    const tools = createSiteTools({
+      z,
+      siteUrl: 'https://example.test',
+      local: false,
+      request: async (path, init) => {
+        seen.push(init.headers)
+        return new Response(JSON.stringify(path === '/api/admin/trips' ? sampleTrips() : {}), { status: 200 })
+      }
+    })
+    const registry = new Map()
+    tools.register({ registerTool: (name, _config, handler) => registry.set(name, handler), registerPrompt() {} })
+    const run = () => registry.get('update_batches')({ changes: [{ batchId: 11, priceFrom: 1 }, { batchId: 12, priceFrom: 2 }], confirmed: true })
+    // 同時執行兩次也不能混在一起
+    await Promise.all([run(), run()])
+    const operations = seen.map(h => h['x-change-operation'])
+    assert.equal(seen.length, 6)
+    assert.equal(new Set(operations).size, 2)
+    for (const op of new Set(operations)) assert.equal(operations.filter(o => o === op).length, 3)
+    assert.ok(seen.every(h => h['x-change-source'] === 'mcp' && decodeURIComponent(h['x-change-action']) === '一次修改多個梯次'))
+  })
+
+  it('undo_change previews the latest AI change and needs its id to execute', async () => {
+    const posts = []
+    const operations = [
+      { operationId: 'op-admin', source: 'admin', action: null, summary: ['後台改的'], undoable: true, undoneAt: null, undoOf: null, createdAt: '2026-12-19 10:00:00' },
+      { operationId: 'op-undone', source: 'mcp', action: 'x', summary: ['已復原的'], undoable: true, undoneAt: 'z', undoOf: null, createdAt: '2026-12-19 09:00:00' },
+      { operationId: 'op-ai', source: 'mcp', action: 'x', summary: ['AI 改的'], undoable: true, undoneAt: null, undoOf: null, createdAt: '2026-12-19 18:30:00' }
+    ]
+    const tools = createSiteTools({
+      z,
+      siteUrl: 'https://example.test',
+      local: false,
+      request: async (path, init) => {
+        if (init.method !== 'POST') return new Response(JSON.stringify({ operations, nextBefore: null }), { status: 200 })
+        posts.push(JSON.parse(init.body))
+        return new Response(JSON.stringify({ ok: true, summary: ['AI 改的'], conflicts: [] }), { status: 200 })
+      }
+    })
+    const registry = new Map()
+    tools.register({ registerTool: (name, _config, handler) => registry.set(name, handler), registerPrompt() {} })
+    const preview = JSON.parse((await registry.get('undo_change')({})).content[0].text)
+    assert.equal(preview.operationId, 'op-ai')
+    assert.equal(preview.executed, false)
+    assert.deepEqual(posts, [{ operationId: 'op-ai', dryRun: true }])
+    assert.equal((await registry.get('undo_change')({ confirmed: true })).isError, true)
+    await registry.get('undo_change')({ operationId: 'op-ai', confirmed: true })
+    assert.deepEqual(posts[1], { operationId: 'op-ai', dryRun: false })
+    // 18:30 UTC 是台灣隔天 02:30
+    const listed = JSON.parse((await registry.get('list_changes')({})).content[0].text)
+    assert.equal(listed.operations[2].time, '2026-12-20 02:30')
+  })
 })

@@ -12,6 +12,7 @@ import { createSchemas } from './schemas.js'
 import { registerImportTools } from './tools-import.js'
 import { registerEditTools } from './tools-edit.js'
 import { registerManageTools } from './tools-manage.js'
+import { registerHistoryTools } from './tools-history.js'
 
 /**
  * @param {object} opts
@@ -26,8 +27,17 @@ export function createSiteTools({ z, request, siteUrl, local }) {
   const fail = message => ({ content: [{ type: 'text', text: message }], isError: true })
   const normCode = code => encodeURIComponent(code.trim().toUpperCase())
 
-  async function api(path, init = {}) {
-    const res = await request(path, init)
+  /** @param {{ operation: string, action: string }} [change] 這次工具呼叫的識別，網站會記進修改紀錄 */
+  async function callApi(path, init = {}, change) {
+    const res = await request(path, {
+      ...init,
+      headers: {
+        ...init.headers,
+        'x-change-source': 'mcp',
+        // 標頭不能放中文，編碼後再送
+        ...(change ? { 'x-change-operation': change.operation, 'x-change-action': encodeURIComponent(change.action) } : {})
+      }
+    })
     if (res.status >= 300 && res.status < 400) {
       throw new Error(`網站要求登入（${res.status}），請確認 CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET 設定正確`)
     }
@@ -41,16 +51,7 @@ export function createSiteTools({ z, request, siteUrl, local }) {
     return { ok: res.ok, status: res.status, body }
   }
 
-  const postJson = (path, data) => api(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(data)
-  })
-
-  const send = (method, path, data) => api(path, {
-    method,
-    ...(data === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
-  })
+  const api = (path, init) => callApi(path, init)
 
   const done = (r, extra) => r.ok
     ? json({ ...(typeof r.body === 'object' && r.body ? r.body : {}), ...extra })
@@ -86,16 +87,28 @@ export function createSiteTools({ z, request, siteUrl, local }) {
     }
   }
 
-  async function loadTrip(tripId) {
-    const r = await api(`/api/admin/trips/${tripId}`)
-    return r.ok ? r.body : null
-  }
-
   const instructions = createInstructions({ siteUrl, local })
   const schemas = createSchemas(z)
 
-  function register(server) {
-    registerImportTools(server, {
+  /**
+   * 建立所有工具。change 是「這一次工具呼叫」的識別：同一次呼叫打的所有 API 都帶同一個 operation，
+   * 網站才知道它們屬於同一次修改，可以一起復原。
+   */
+  function buildTools(change) {
+    const tools = new Map()
+    const collector = { registerTool: (name, config, handler) => tools.set(name, { config, handler }) }
+    const api = (path, init) => callApi(path, init, change)
+    const send = (method, path, data) => api(path, {
+      method,
+      ...(data === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+    })
+    const postJson = (path, data) => send('POST', path, data)
+    const loadTrip = async (tripId) => {
+      const r = await api(`/api/admin/trips/${tripId}`)
+      return r.ok ? r.body : null
+    }
+
+    registerImportTools(collector, {
       z,
       schemas,
       api,
@@ -108,7 +121,7 @@ export function createSiteTools({ z, request, siteUrl, local }) {
       abs
     })
 
-    registerEditTools(server, {
+    registerEditTools(collector, {
       z,
       schemas,
       api,
@@ -121,7 +134,7 @@ export function createSiteTools({ z, request, siteUrl, local }) {
       fail
     })
 
-    registerManageTools(server, {
+    registerManageTools(collector, {
       z,
       schemas,
       api,
@@ -133,6 +146,16 @@ export function createSiteTools({ z, request, siteUrl, local }) {
       json,
       fail
     })
+
+    registerHistoryTools(collector, { z, api, send, json, fail })
+    return tools
+  }
+
+  function register(server) {
+    for (const [name, { config }] of buildTools()) {
+      server.registerTool(name, config, (...args) =>
+        buildTools({ operation: crypto.randomUUID(), action: config.title }).get(name).handler(...args))
+    }
 
     server.registerPrompt('import_trip_from_pdf', {
       title: '從 PDF 匯入行程',

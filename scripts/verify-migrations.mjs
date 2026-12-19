@@ -149,6 +149,10 @@ check('trip_import_media 已建立', cols('trip_import_media'), ['import_id', 'm
 // 純新增資料表，既有資料不該有任何變化
 check('trip_images 沒變（0009 後）', one('SELECT COUNT(*) c FROM trip_images').c, 24)
 
+console.log('\n修改紀錄（0010）：')
+check('change_log 已建立', cols('change_log'), ['id', 'operation_id', 'source', 'action', 'summary', 'changes', 'undoable', 'undo_of', 'undone_at', 'created_at'])
+check('既有行程沒變（0010 後）', one('SELECT COUNT(*) c FROM trips').c, 6)
+
 console.log('\n完整性：')
 check('foreign_key_check 無違規', db.pragma('foreign_key_check').length, 0)
 

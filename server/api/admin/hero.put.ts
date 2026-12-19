@@ -1,5 +1,6 @@
 import { eq, inArray } from 'drizzle-orm'
 import { getDB } from '../../utils/db'
+import { defineAuditedHandler } from '../../utils/audit'
 import { heroContent, heroImages, media } from '../../database/schema'
 import { HERO_PAGES, isHeroPage } from '#shared/utils/hero-pages'
 
@@ -13,7 +14,7 @@ interface UpdateHeroBody {
 
 const MAX = { title: 200, images: 8 } as const
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({ tables: { heroContent: 'all', heroImages: 'all' } }), async (event) => {
   const body = await readBody<UpdateHeroBody>(event)
 
   // 逐欄取值，不用 { ...body } 展開：那樣連 id、updatedAt 都會被呼叫端指定

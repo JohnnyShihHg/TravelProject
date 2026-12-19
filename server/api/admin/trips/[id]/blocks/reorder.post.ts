@@ -1,5 +1,6 @@
 import { eq, and } from 'drizzle-orm'
 import { getDB } from '../../../../../utils/db'
+import { defineAuditedHandler } from '../../../../../utils/audit'
 import { contentBlocks, trips } from '../../../../../database/schema'
 import { requirePositiveIntParam } from '../../../../../utils/request'
 
@@ -7,7 +8,7 @@ interface ReorderBody {
   blockIds: number[]
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { contentBlocks: ['tripId', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const tripId = requirePositiveIntParam(event, 'id')
   const body = await readBody<Partial<ReorderBody>>(event)
   if (!Array.isArray(body?.blockIds) || !body.blockIds.every(id => typeof id === 'number' && Number.isInteger(id) && id > 0)) {

@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { contentBlocks } from '../../../database/schema'
 import { sanitizeBlockData } from '../../../utils/sanitize-html-content'
 import { requirePositiveIntParam } from '../../../utils/request'
@@ -9,7 +10,7 @@ interface UpdateBlockBody {
   data: unknown
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(event => ({ tables: { contentBlocks: ['id', requirePositiveIntParam(event, 'id')] } }), async (event) => {
   const id = requirePositiveIntParam(event, 'id')
   const body = await readBody<Partial<UpdateBlockBody>>(event)
   if (body?.data === undefined) {

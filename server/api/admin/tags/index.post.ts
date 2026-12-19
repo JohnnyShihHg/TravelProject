@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { defineAuditedHandler } from '../../../utils/audit'
 import { tags } from '../../../database/schema'
 import { slugify, fallbackSlug, ensureUniqueSlug } from '../../../utils/slug'
 import { assertValidSlug } from '../../../utils/request'
@@ -10,7 +11,7 @@ interface CreateTagBody {
   slug?: string
 }
 
-export default defineEventHandler(async (event) => {
+export default defineAuditedHandler(() => ({ tables: { tags: 'all' } }), async (event) => {
   const body = (await readBody<CreateTagBody>(event)) ?? ({} as CreateTagBody)
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   if (!name) throw createError({ statusCode: 400, statusMessage: '請填寫標籤名稱' })
