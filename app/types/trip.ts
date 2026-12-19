@@ -180,6 +180,8 @@ export interface TripSummary {
   images: TripImage[]
   coverImageUrl: string | null
   nextBatch: TripBatch | null
+  /** 所有梯次都已出發。仍然公開，但顯示成「已結束」並改成詢問下次出團 */
+  isEnded: boolean
   /** destinations 裡 isPrimary 的那一筆，麵包屑用 */
   primaryDestination: TripDestination | null
 }

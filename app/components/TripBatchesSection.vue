@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import type { TripBatch } from '~/types/trip'
+import { todayInTaiwan } from '#shared/utils/date.js'
 
 const props = defineProps<{
   tripId: number
   batches: TripBatch[]
+  /** 所有梯次都已出發：改顯示最後一團當參考，按鈕改成詢問下次出團 */
+  ended?: boolean
 }>()
 
-const sortedBatches = computed(() => [...props.batches].sort((a, b) => a.departureDate.localeCompare(b.departureDate)))
+// 伺服器算一次、瀏覽器沿用，避免剛好跨過午夜時兩邊結果不同
+const today = useState('today-in-taiwan', () => todayInTaiwan())
+
+// 招募中只列還沒出發的梯次；已結束則只留最後一團
+const sortedBatches = computed(() => {
+  const sorted = [...props.batches].sort((a, b) => a.departureDate.localeCompare(b.departureDate))
+  return props.ended ? sorted.slice(-1) : sorted.filter(b => b.departureDate >= today.value)
+})
 const showAllBatches = ref(false)
 const visibleBatches = computed(() => (showAllBatches.value ? sortedBatches.value : sortedBatches.value.slice(0, 1)))
 
@@ -58,12 +68,16 @@ onBeforeUnmount(() => observer?.disconnect())
         class="fixed inset-x-0 bottom-0 z-40 border-t border-gray-100 bg-white shadow-lg print:hidden md:top-16 md:bottom-auto md:border-t-0 md:border-b"
       >
         <div class="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3 sm:px-6 lg:px-8">
-          <p v-if="barBatch.priceFrom" class="shrink-0 text-base font-bold text-primary">
+          <p v-if="ended" class="min-w-0 text-sm text-gray-500">
+            本團已結束
+          </p>
+          <p v-else-if="barBatch.priceFrom" class="shrink-0 text-base font-bold text-primary">
             {{ formatPrice(barBatch.priceFrom) }}
           </p>
 
           <div class="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-3">
             <USelect
+              v-if="!ended"
               v-model="barBatchId"
               :items="barBatchOptions"
               icon="i-lucide-calendar"
@@ -71,7 +85,7 @@ onBeforeUnmount(() => observer?.disconnect())
             />
 
             <UButton :to="`/contact?trip=${tripId}`" color="primary" size="lg" class="shrink-0">
-              諮詢行程
+              {{ ended ? '詢問下次出團' : '諮詢行程' }}
             </UButton>
           </div>
         </div>
@@ -85,13 +99,17 @@ onBeforeUnmount(() => observer?.disconnect())
         <UIcon name="i-lucide-ticket" class="size-5 text-primary sm:size-6" />
         <span class="text-xl font-semibold sm:text-2xl">出團梯次</span>
       </div>
-      <p v-if="sortedBatches.length" class="mb-4 text-center text-sm text-gray-400">
+      <p v-if="ended" class="mb-4 text-center text-sm text-gray-600">
+        本團已結束，歡迎詢問下次出團
+      </p>
+      <p v-else-if="sortedBatches.length" class="mb-4 text-center text-sm text-gray-400">
         預設顯示最近出發梯次
       </p>
 
       <div v-if="sortedBatches.length" class="space-y-3">
         <div v-for="batch in visibleBatches" :key="batch.id" class="flex flex-col gap-3 rounded-xl border border-gray-100 p-4 shadow-sm print:shadow-none sm:flex-row sm:items-start sm:justify-between">
-          <p class="text-base font-semibold text-gray-900">
+          <p class="text-base font-semibold" :class="ended ? 'text-gray-500' : 'text-gray-900'">
+            <span v-if="ended" class="mr-1 text-sm font-normal">上次出團</span>
             {{ batch.departureDate }} ～ {{ batch.returnDate }}
           </p>
           <div class="sm:text-right">
@@ -106,10 +124,11 @@ onBeforeUnmount(() => observer?.disconnect())
                 <dt>成團人數</dt><dd>{{ batch.groupSize }} 人</dd>
               </div>
             </dl>
-            <p v-if="batch.priceFrom" class="mt-2 text-base font-bold text-primary">
-              {{ formatPrice(batch.priceFrom) }}
+            <p v-if="batch.priceFrom" class="mt-2 text-base" :class="ended ? 'text-gray-500' : 'font-bold text-primary'">
+              <span v-if="ended" class="mr-1 text-sm">上次參考價</span>{{ formatPrice(batch.priceFrom) }}
             </p>
-            <p v-if="batch.priceInfo" class="mt-0.5 text-xs text-gray-500">
+            <!-- 備註多半是報名截止、早鳥價，團結束後就不適用了 -->
+            <p v-if="batch.priceInfo && !ended" class="mt-0.5 text-xs text-gray-500">
               {{ batch.priceInfo }}
             </p>
           </div>
@@ -132,7 +151,7 @@ onBeforeUnmount(() => observer?.disconnect())
       </p>
 
       <UButton :to="`/contact?trip=${tripId}`" block color="primary" size="lg" class="mt-4 print:hidden">
-        我要諮詢這個行程
+        {{ ended ? '詢問下次出團' : '我要諮詢這個行程' }}
       </UButton>
     </section>
   </div>

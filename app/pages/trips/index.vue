@@ -84,6 +84,9 @@ const displayedTrips = computed(() => {
   return trips.value.filter(t => t.batches.some(b => b.departureDate === selectedDate.value))
 })
 
+const openTrips = computed(() => displayedTrips.value.filter(t => !t.isEnded))
+const endedTrips = computed(() => displayedTrips.value.filter(t => t.isEnded))
+
 const placeholderWords = computed(() => {
   const countries = (allDestinations.value ?? []).filter(d => d.type === 'country').map(d => d.name)
   const themes = (allTags.value ?? []).map(t => t.name)
@@ -120,10 +123,21 @@ function submitSearch({ keyword, isTagDerived }: { keyword: string, isTagDerived
     />
 
     <div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div v-if="displayedTrips.length" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        <TripCard v-for="trip in displayedTrips" :key="trip.id" :trip="trip" />
+      <div v-if="openTrips.length" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <TripCard v-for="trip in openTrips" :key="trip.id" :trip="trip" />
       </div>
-      <p v-else class="text-sm text-gray-500">
+      <section v-if="endedTrips.length" :class="{ 'mt-12': openTrips.length }">
+        <h2 class="text-lg font-bold text-gray-900">
+          過往行程
+        </h2>
+        <p class="mt-1 text-sm text-gray-500">
+          這些團已經結束，有興趣歡迎詢問下次出團
+        </p>
+        <div class="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <TripCard v-for="trip in endedTrips" :key="trip.id" :trip="trip" />
+        </div>
+      </section>
+      <p v-if="!displayedTrips.length" class="text-sm text-gray-500">
         找不到符合條件的行程
       </p>
     </div>

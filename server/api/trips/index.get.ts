@@ -52,6 +52,7 @@ export default defineEventHandler(async (event) => {
   }
 
   items.sort((a, b) => {
+    if (a.isEnded !== b.isEnded) return Number(a.isEnded) - Number(b.isEnded)
     if (a.rank !== b.rank) return a.rank - b.rank
     return a.title.localeCompare(b.title, 'zh-Hant')
   })

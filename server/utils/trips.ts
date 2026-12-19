@@ -161,6 +161,8 @@ export async function enrichTripsBatched(db: DB, rows: (typeof trips.$inferSelec
       images,
       coverImageUrl: cover?.url ?? null,
       nextBatch,
+      // 有出過團、但所有梯次都出發了。不是資料庫欄位，補上新日期就自動變回招募中
+      isEnded: tripBatches.length > 0 && !nextBatch,
       primaryDestination: tripDestinationList.find(d => d.isPrimary) ?? tripDestinationList[0] ?? null
     }
   })
@@ -192,7 +194,9 @@ export async function enrichTripDetail(db: DB, trip: typeof trips.$inferSelect) 
   return { ...summary, blocks }
 }
 
+/** 已上架的行程。已結束的仍然公開（客人可以詢問下次出團），但一律排在招募中的後面 */
 export async function listPublishedTrips(db: DB) {
   const rows = await db.select().from(trips).where(eq(trips.status, 'published')).all()
-  return enrichTripsBatched(db, rows)
+  const items = await enrichTripsBatched(db, rows)
+  return items.sort((a, b) => Number(a.isEnded) - Number(b.isEnded))
 }

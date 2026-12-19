@@ -14,7 +14,7 @@ const { validateTripImport, applyTripImport } = await importServerModule('server
 const { getTripBlocks } = await importServerModule('server/lib/trips/blocks.ts')
 const { sanitizeBlockData } = await importServerModule('server/utils/sanitize-html-content.ts')
 const { findUnusedMedia } = await importServerModule('server/utils/trip-import-jobs.ts')
-const { enrichTrip } = await importServerModule('server/utils/trips.ts')
+const { enrichTrip, listPublishedTrips } = await importServerModule('server/utils/trips.ts')
 
 function openTempDb() {
   const dir = mkdtempSync(join(tmpdir(), 'travel-db-test-'))
@@ -472,6 +472,28 @@ describe('server/utils/trips.ts (B4)', () => {
       t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-05-01T17:00:00Z') })
       const enriched = await enrichTrip(db, trip)
       assert.equal(enriched.nextBatch?.departureDate, '2026-05-02')
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('marks published trips as ended by date and lists them after open ones', async () => {
+    const { sqlite, cleanup } = openTempDb()
+    try {
+      sqlite.exec(LOCAL_SCHEMA_SQL)
+      const db = drizzle(sqlite, { schema })
+      sqlite.exec(`
+        INSERT INTO trips (id, slug, title, summary, days, status) VALUES
+          (1, 'ended', '全部出發', '', 1, 'published'), (2, 'mixed', '還有一團', '', 1, 'published'),
+          (3, 'no-dates', '沒有日期', '', 1, 'published'), (4, 'draft', '草稿', '', 1, 'draft');
+        INSERT INTO batches (trip_id, departure_date, return_date) VALUES
+          (1, '2020-01-01', '2020-01-05'), (1, '2021-01-01', '2021-01-05'),
+          (2, '2020-01-01', '2020-01-05'), (2, '2099-01-01', '2099-01-05')`)
+      const list = await listPublishedTrips(db)
+      assert.deepEqual(list.map(t => [t.slug, t.isEnded]), [['mixed', false], ['no-dates', false], ['ended', true]])
+
+      sqlite.exec(`INSERT INTO batches (trip_id, departure_date, return_date) VALUES (1, '2099-02-01', '2099-02-05')`)
+      assert.equal((await listPublishedTrips(db)).every(t => !t.isEnded), true)
     } finally {
       cleanup()
     }

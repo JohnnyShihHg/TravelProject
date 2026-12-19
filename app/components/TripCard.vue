@@ -29,7 +29,11 @@ const primaryLabel = computed(() =>
     <div class="flex flex-1 flex-col p-4">
       <div class="flex min-w-0 flex-nowrap items-center gap-2">
         <span class="min-w-0 truncate text-xs font-medium text-primary">{{ primaryLabel }}</span>
-        <UBadge v-if="trip.badge" color="warning" variant="subtle" size="sm" class="shrink-0">
+        <!-- 「最後席次」這類標籤對已結束的團沒有意義，改顯示已結束 -->
+        <UBadge v-if="trip.isEnded" color="neutral" variant="subtle" size="sm" class="shrink-0">
+          已結束
+        </UBadge>
+        <UBadge v-else-if="trip.badge" color="warning" variant="subtle" size="sm" class="shrink-0">
           {{ trip.badge }}
         </UBadge>
       </div>
@@ -42,6 +46,7 @@ const primaryLabel = computed(() =>
       <div class="mt-auto flex items-center justify-between pt-3 text-xs text-gray-500">
         <span>{{ trip.days }} 天</span>
         <span v-if="trip.nextBatch">最近出團 {{ trip.nextBatch.departureDate }}</span>
+        <span v-else-if="trip.isEnded">歡迎詢問下次出團</span>
       </div>
     </div>
   </NuxtLink>

@@ -141,6 +141,9 @@ async function confirmDelete() {
         <div v-for="trip in sortedTrips" :key="trip.id" class="rounded-xl border border-gray-100 p-4">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
+              <UBadge v-if="trip.status === 'published' && trip.isEnded" color="neutral" variant="subtle" size="sm" class="mb-1 mr-1">
+                已結束
+              </UBadge>
               <UBadge v-if="trip.badge" color="primary" variant="subtle" size="sm" class="mb-1">
                 {{ trip.badge }}
               </UBadge>
@@ -199,6 +202,9 @@ async function confirmDelete() {
             <tr v-for="trip in sortedTrips" :key="trip.id">
               <td class="px-4 py-3 font-medium text-gray-900">
                 <div class="flex flex-wrap items-center gap-2">
+                  <UBadge v-if="trip.status === 'published' && trip.isEnded" color="neutral" variant="subtle" size="sm">
+                    已結束
+                  </UBadge>
                   <UBadge v-if="trip.badge" color="primary" variant="subtle" size="sm">
                     {{ trip.badge }}
                   </UBadge>

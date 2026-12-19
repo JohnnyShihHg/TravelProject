@@ -51,7 +51,7 @@ export function registerManageTools(server, {
         ? []
         : [
             ...(t.coverImageUrl ? [] : ['沒有封面圖']),
-            ...(t.batches?.length ? (upcoming.length ? [] : ['所有出團日期都已經過了']) : ['沒有出團日期']),
+            ...(t.batches?.length ? (upcoming.length ? [] : ['所有出團日期都已經過了，前台會顯示成「已結束，歡迎詢問下次出團」']) : ['沒有出團日期']),
             ...(upcoming.some(b => !b.priceFrom) ? ['有還沒出發的梯次沒填價格'] : []),
             ...(days.length ? (days.some(d => d.spotIds?.length) ? [] : ['每日行程沒有綁定景點，不會出現景點卡片']) : ['沒有每日行程']),
             ...(t.destinations?.length ? [] : ['沒有設定地點'])

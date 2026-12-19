@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TripDetail } from '~/types/trip'
 import { toOgImageUrl } from '#shared/utils/image-sizes'
+import { todayInTaiwan } from '#shared/utils/date.js'
 
 const route = useRoute()
 const slug = route.params.slug as string
@@ -27,6 +28,8 @@ usePageSeo({
 useJsonLd((abs) => {
   const t = trip.value
   if (!t) return null
+  const today = todayInTaiwan()
+  const upcoming = t.batches.filter(b => b.priceFrom && b.departureDate >= today)
 
   const crumbs = [
     { name: '首頁', path: '/' },
@@ -63,11 +66,11 @@ useJsonLd((abs) => {
               }
             }
           : {}),
-        // priceInfo 是給人看的字串（"NT$ 42,900 起"），JSON-LD 需要數字，用 priceFrom
-        ...(t.batches.some(b => b.priceFrom)
+        // priceInfo 是給人看的字串（"NT$ 42,900 起"），JSON-LD 需要數字，用 priceFrom。
+        // 只列還沒出發的梯次，不要讓搜尋結果顯示已經不能報名的價格
+        ...(upcoming.length
           ? {
-              offers: t.batches
-                .filter(b => b.priceFrom)
+              offers: upcoming
                 .map(b => ({
                   '@type': 'Offer',
                   'price': b.priceFrom,

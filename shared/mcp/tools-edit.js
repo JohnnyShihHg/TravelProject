@@ -51,7 +51,7 @@ export function registerEditTools(server, {
 
   server.registerTool('list_trips', {
     title: '列出行程',
-    description: '列出網站所有行程：id、標題、狀態、卡片標籤、精選、地點，以及每個梯次的日期與價格（departed 代表出發日已過）。用來找到使用者說的是哪一個行程、找出過期的團，或批次調價前算價格。',
+    description: '列出網站所有行程：id、標題、狀態、卡片標籤、精選、地點，以及每個梯次的日期與價格（departed 代表出發日已過；ended 代表所有梯次都出發了）。用來找到使用者說的是哪一個行程、找出過期的團，或批次調價前算價格。',
     annotations: { readOnlyHint: true },
     inputSchema: {}
   }, async () => {
@@ -62,6 +62,7 @@ export function registerEditTools(server, {
       id: t.id,
       title: t.title,
       status: t.status,
+      ended: !!t.isEnded,
       badge: t.badge ?? null,
       isFeatured: !!t.isFeatured,
       rank: t.rank,
@@ -87,6 +88,7 @@ export function registerEditTools(server, {
     return json({
       id: t.id,
       status: t.status,
+      ended: !!t.isEnded,
       title: t.title,
       summary: t.summary,
       days: t.days,

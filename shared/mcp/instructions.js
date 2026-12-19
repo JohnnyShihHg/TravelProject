@@ -71,7 +71,7 @@ ${step1}
 - 上架或下架（set_trip_status）：上架前把回傳的 checks（沒有封面、日期都過了…）一併告訴使用者。使用者說「刪掉行程」時，先問是不是下架就好。
 - 調整價格：用 list_trips 找出梯次並算好新價格，再用 update_batches 一次送出。價格會出現在三個地方：priceFrom（數字）、priceInfo（文字說明）、費用說明區塊的內文；預覽會列出還寫著舊價格的地方，要一起改。
 - 行程卡上的「熱銷中」「最後席次」等是 update_trip 的 badge；首頁「當前熱門」是 isFeatured；親子、蜜月這類主題標籤是 tagNames（用 create_tag 新增）。
-- 找過期的團：list_trips 裡 departed 為 true 的梯次。行程的所有梯次都過期時，提醒使用者補新日期或下架。
+- 找過期的團：list_trips 裡 departed 為 true 的梯次。行程的所有梯次都過期時（ended 為 true），已上架的會自動顯示成「已結束，歡迎詢問下次出團」、排到招募中的後面並隱藏狀態標籤，**不需要因此下架**；用 add_batch 補上新日期就會自動變回招募中。
 - 換頁面最上方的大圖或首頁標題用 update_hero；換封面或大圖前先用 view_media 看過圖片。
 - 區塊有 snippetId 代表連動範本，要改內容請用 update_snippet，並先告訴使用者會影響哪些行程。
 - 內容區塊用 update_block 整塊替換：先從 get_trip 拿到該區塊目前的完整 data，改好需要的地方再整塊送回，不要漏掉沒改的天數或欄位。
