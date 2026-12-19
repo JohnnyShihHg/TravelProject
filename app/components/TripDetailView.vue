@@ -121,11 +121,17 @@ async function downloadPdf(mode: 'full' | 'compact') {
 
       <TripBatchesSection :trip-id="trip.id" :batches="trip.batches" :ended="trip.isEnded" />
 
-      <div v-if="flightBlock" class="mt-10 md:mt-40 print:mt-10!">
+      <!-- 航班日期與費用寫在內文裡，不自動刪改，改用這行說明；補上新梯次後會自動消失 -->
+      <p v-if="trip.isEnded" class="mt-10 flex items-start justify-center gap-2 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600 md:mt-16 print:mt-6! print:bg-transparent">
+        <UIcon name="i-lucide-info" class="mt-0.5 size-4 shrink-0" />
+        以下航班與費用為上次出團資訊，僅供參考
+      </p>
+
+      <div v-if="flightBlock" class="mt-10 print:mt-10!" :class="{ 'md:mt-40': !trip.isEnded }">
         <TripBlockFlight :data="(flightBlock.data as FlightBlockData)" />
       </div>
 
-      <article :class="flightBlock ? 'mt-10' : 'mt-10 md:mt-40 print:mt-10!'">
+      <article :class="flightBlock || trip.isEnded ? 'mt-10' : 'mt-10 md:mt-40 print:mt-10!'">
         <TripContentBlocks :blocks="trip.blocks" />
 
         <div v-if="gallery.length" class="mt-10">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TripSummary, CalendarBatch, TripTag, Destination, Spot, HeroContent } from '~/types/trip'
 import { toOgImageUrl } from '#shared/utils/image-sizes'
+import { todayInTaiwan } from '#shared/utils/date.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,6 +14,9 @@ const scope = computed(() => (route.query.scope === 'domestic' || route.query.sc
 const tag = computed(() => (typeof route.query.tag === 'string' ? route.query.tag : ''))
 
 const SCOPE_LABEL: Record<string, string> = { domestic: '國內線', overseas: '國外線' }
+
+// 月曆只標還沒出發的日期。伺服器算一次、瀏覽器沿用，避免跨過午夜時兩邊結果不同
+const today = useState('today-in-taiwan', () => todayInTaiwan())
 
 // 六支資料一次發出去並行等，不要一支一支 await。
 //
@@ -33,7 +37,7 @@ const [
     key: 'hero-trips',
     query: { page: 'trips' }
   }),
-  useFetch<CalendarBatch[]>('/api/batches'),
+  useFetch<CalendarBatch[]>('/api/batches', { query: { from: today.value } }),
   useFetch<TripTag[]>('/api/tags'),
   useFetch<Destination[]>('/api/destinations'),
   useFetch<Spot[]>('/api/spots'),
