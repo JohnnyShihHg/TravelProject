@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TRIP_BADGES } from '~/types/trip'
+import { TRIP_BADGES } from '#shared/utils/trip-badges.js'
 
 const title = defineModel<string>('title', { required: true })
 const summary = defineModel<string>('summary', { required: true })

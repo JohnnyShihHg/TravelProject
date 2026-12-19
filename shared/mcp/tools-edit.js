@@ -1,4 +1,5 @@
 import { todayInTaiwan } from '../utils/date.js'
+import { TRIP_BADGES } from '../utils/trip-badges.js'
 
 /**
  * 既有行程、區塊、梯次、地點與景點的編輯 MCP 工具（純 JS，無外部相依）。
@@ -50,18 +51,27 @@ export function registerEditTools(server, {
 
   server.registerTool('list_trips', {
     title: '列出行程',
-    description: '列出網站所有行程（id、標題、狀態、天數、地點），用來找到使用者說的是哪一個行程。',
+    description: '列出網站所有行程：id、標題、狀態、卡片標籤、精選、地點，以及每個梯次的日期與價格（departed 代表出發日已過）。用來找到使用者說的是哪一個行程、找出過期的團，或批次調價前算價格。',
     annotations: { readOnlyHint: true },
     inputSchema: {}
   }, async () => {
     const r = await api('/api/admin/trips')
     if (!r.ok) return fail(`讀取失敗（${r.status}）`)
+    const today = todayInTaiwan()
     return json(r.body.map(t => ({
       id: t.id,
       title: t.title,
       status: t.status,
+      badge: t.badge ?? null,
+      isFeatured: !!t.isFeatured,
+      rank: t.rank,
       days: t.days,
       destinations: (t.destinations ?? []).map(d => d.name),
+      batches: (t.batches ?? []).map(b => ({
+        batchId: b.id,
+        ...pick(b, ['departureDate', 'returnDate', 'priceFrom', 'priceInfo']),
+        departed: b.departureDate < today
+      })),
       updatedAt: t.updatedAt
     })))
   })
@@ -81,13 +91,16 @@ export function registerEditTools(server, {
       summary: t.summary,
       days: t.days,
       slug: t.slug,
+      badge: t.badge ?? null,
+      isFeatured: !!t.isFeatured,
+      rank: t.rank,
       seoTitle: t.seoTitle,
       seoDescription: t.seoDescription,
       tagNames: (t.tags ?? []).map(x => x.name),
       destinations: (t.destinations ?? []).map(d => ({ id: d.id, name: d.name, type: d.type, parent: d.parent?.name ?? null, isPrimary: d.isPrimary })),
       spots: (t.spots ?? []).map(x => ({ id: x.id, name: x.name, destinationId: x.destinationId })),
       images: (t.images ?? []).map(i => ({ mediaId: i.mediaId, isCover: i.isCover, src: i.url })),
-      blocks: (t.blocks ?? []).map(b => ({ blockId: b.id, type: b.type, data: b.data })),
+      blocks: (t.blocks ?? []).map(b => ({ blockId: b.id, type: b.type, ...(b.snippetId ? { snippetId: b.snippetId } : {}), data: b.data })),
       batches: (t.batches ?? []).map(b => ({ batchId: b.id, ...pick(b, ['departureDate', 'returnDate', 'flightInfo', 'meetingPoint', 'priceInfo', 'priceFrom', 'groupSize']) })),
       ...tripLinks(t.id)
     })
@@ -95,7 +108,7 @@ export function registerEditTools(server, {
 
   server.registerTool('update_trip', {
     title: '修改行程基本資料',
-    description: '修改行程的標題、摘要、天數、網址代稱、SEO、主題標籤、地點、景點。只帶要改的欄位；destinationIds、spotIds、tagNames 是整組替換（要保留的也要帶上）。不能改發布狀態。',
+    description: '修改行程的標題、摘要、天數、網址代稱、SEO、卡片標籤、首頁精選、排序、主題標籤、地點、景點。只帶要改的欄位；destinationIds、spotIds、tagNames 是整組替換（要保留的也要帶上）。上下架用 set_trip_status，價格用 update_batches。',
     inputSchema: {
       tripId: z.number().int().positive(),
       title: z.string().optional(),
@@ -104,6 +117,9 @@ export function registerEditTools(server, {
       slug: z.string().optional().describe('小寫英數與連字號'),
       seoTitle: z.string().optional(),
       seoDescription: z.string().optional(),
+      badge: z.enum(TRIP_BADGES).nullable().optional().describe('行程卡與行程頁上的狀態標籤，null 代表不顯示'),
+      isFeatured: z.boolean().optional().describe('true 會出現在首頁「當前熱門」'),
+      rank: z.number().int().optional().describe('排序，數字越小越前面'),
       tagNames: z.array(z.string()).optional().describe('整組替換；只能用 list_places 的 tagNames'),
       destinationIds: z.array(z.number().int().positive()).optional().describe('整組替換，第一個是主要地點；只放城市，不要同時放城市所屬的國家'),
       spotIds: z.array(z.number().int().positive()).optional().describe('整組替換')
@@ -165,6 +181,7 @@ export function registerEditTools(server, {
     const t = await loadTrip(tripId)
     const current = t?.blocks?.find(b => b.id === blockId)
     if (!current) return fail(`行程 #${tripId} 沒有區塊 #${blockId}`)
+    if (current.snippetId) return fail(`區塊 #${blockId} 連動範本 #${current.snippetId}，要改內容請用 update_snippet（會一起更新所有插入它的行程）`)
     if (current.type !== input.type) return fail(`區塊 #${blockId} 是 ${current.type}，不能改成 ${input.type}`)
     const { type, ...data } = input
     if (findNonNumericSpotRef(type, data)) {
@@ -248,8 +265,8 @@ export function registerEditTools(server, {
 
   server.registerTool('update_destination', {
     title: '修改地點',
-    description: '修改國家或城市的名稱、網址代稱、介紹、封面，或城市所屬的國家。只帶要改的欄位。',
-    inputSchema: { destinationId: z.number().int().positive(), ...destFields, parentId: z.number().int().positive().optional().describe('城市所屬的國家') }
+    description: '修改國家或城市的名稱、網址代稱、介紹、封面、置頂順序，或城市所屬的國家。只帶要改的欄位。',
+    inputSchema: { destinationId: z.number().int().positive(), ...destFields, parentId: z.number().int().positive().optional().describe('城市所屬的國家'), rank: z.number().int().min(0).optional().describe('頁尾熱門目的地的置頂順序：0 不置頂，1 最前') }
   }, async ({ destinationId, ...fields }) => done(await send('PATCH', `/api/admin/destinations/${destinationId}`, fields)))
 
   server.registerTool('delete_destination', {

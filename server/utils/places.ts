@@ -1,8 +1,10 @@
-import { eq, desc, asc, inArray } from 'drizzle-orm'
+import { eq, desc, asc, inArray, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import type { DB } from './db'
 import { destinations, spots, media, mediaDestinations, mediaSpots, tripDestinations, tripSpots } from '../database/schema'
 import { listPublishedTrips } from './trips'
+import { withTripCounts } from '../lib/places/popular'
+import { todayInTaiwan } from '#shared/utils/date.js'
 
 // 資料量很小（一年約 20 團、地點不到十個），所以關聯過濾直接在 JS 做，
 // 與 server/api/trips/index.get.ts 既有的做法一致，不為此寫複雜的 SQL。
@@ -66,13 +68,22 @@ function dedupeById<T extends { id: number }>(rows: T[]) {
   return rows.filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true)))
 }
 
+/** rank 0 是「沒有置頂」，排在有填數字的後面 */
+export const destinationOrder = [sql`${destinations.rank} = 0`, asc(destinations.rank), asc(destinations.name)]
+
 export async function listDestinations(db: DB) {
   return db
     .select(destinationColumns)
     .from(destinations)
     .leftJoin(media, eq(destinations.coverMediaId, media.id))
-    .orderBy(asc(destinations.rank), asc(destinations.name))
+    .orderBy(...destinationOrder)
     .all()
+}
+
+/** 附上架行程數與還沒出發的團數，給頁尾與「所有目的地」頁用 */
+export async function listDestinationsWithCounts(db: DB) {
+  const [all, trips] = await Promise.all([listDestinations(db), listPublishedTrips(db)])
+  return withTripCounts(all, trips, todayInTaiwan())
 }
 
 export async function listSpots(db: DB) {

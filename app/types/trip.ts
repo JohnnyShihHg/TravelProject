@@ -27,9 +27,6 @@ export type {
 // 首頁 Hero 底部四個入口，選了之後在下方展開對應區塊
 export type HeroChoice = 'domestic' | 'overseas' | 'flight' | 'theme'
 
-// 行程標題旁可選的狀態標籤
-export const TRIP_BADGES = ['熱銷中', '即將成團', '已成團', '最後席次', '行程已結束'] as const
-
 /** 主題標籤（賞櫻／親子／美食…）。地點與景點各自有獨立的型別。 */
 export interface TripTag {
   id: number
@@ -69,6 +66,12 @@ export interface Spot {
   lat: string | null
   lng: string | null
   coverImageUrl: string | null
+}
+
+/** /api/destinations?view=popular 與 ?view=all：附已上架的行程數與還沒出發的團數 */
+export interface DestinationWithCounts extends Destination {
+  tripCount: number
+  upcomingCount: number
 }
 
 /** 後台目的地清單，比公開版多帶「被誰用到」的數量，刪除前才知道會影響什麼 */

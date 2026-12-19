@@ -1,6 +1,6 @@
 # 無穹旅行社 MCP
 
-讓 AI 把行程 PDF 建成網站上的行程**草稿**。有兩個版本，工具與規則共用同一份（`shared/mcp/tools.js`）：
+讓 AI 把行程 PDF 建成網站上的行程**草稿**，並管理網站內容（價格、上下架、標籤、首頁大圖等）。有兩個版本，工具與規則共用同一份（`shared/mcp/tools.js`）：
 
 | 版本 | 給誰用 | 位置 |
 |---|---|---|
@@ -35,16 +35,23 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 | `crop_image` | 從一張圖裁出一塊存成新圖（純圖片 PDF 裁照片用），回傳縮圖讓 AI 確認 |
 | `upload_image` | （本機）上傳單張本機圖片 |
 | `list_trips`、`get_trip` | 列出行程、讀取一個行程的完整內容（區塊、梯次都帶 id） |
-| `update_trip` | 改行程標題、摘要、天數、SEO、標籤、地點、景點（不能改發布狀態） |
+| `update_trip` | 改行程標題、摘要、天數、SEO、卡片標籤（熱銷中…）、首頁精選、排序、主題標籤、地點、景點 |
+| `set_trip_status` | 上架或下架（先預覽，確認後才執行） |
+| `delete_trip` | 永久刪除草稿行程（先預覽，確認後才執行；上架中的要先下架） |
+| `update_batches` | 一次修改多個梯次，例如批次調價（先列修改前後對照，確認後才執行） |
 | `update_trip_images` | 設封面、加入或移出相簿 |
-| `add_block`、`update_block`、`delete_block` | 新增、整塊替換、刪除內容區塊 |
+| `add_block`、`update_block`、`delete_block`、`reorder_blocks` | 新增、整塊替換、刪除、排序內容區塊 |
 | `add_batch`、`update_batch`、`delete_batch` | 出團梯次（不接受已經過去的出發日期） |
 | `create_destination`、`update_destination`、`delete_destination` | 地點（刪除只限沒有被使用的） |
 | `create_spot`、`update_spot`、`delete_spot` | 景點（刪除只限沒有行程使用的） |
+| `list_tags`、`create_tag`、`update_tag`、`delete_tag` | 主題標籤（親子、蜜月…；刪除只限沒有行程使用的） |
+| `get_hero`、`update_hero` | 各頁最上方的大圖、首頁標題與社群分享圖 |
+| `list_snippets`、`create_snippet`、`update_snippet`、`delete_snippet`、`add_block_from_snippet` | 可重複使用的內容範本 |
+| `list_media`、`view_media`、`update_media_links`、`delete_media` | 圖片庫（刪除只限沒有使用中的，先預覽再執行） |
 | `import_trip` | 一次建立行程（可同時新建地點、景點），先 `dryRun: true` 檢查再正式送出 |
 | `cleanup_import` | 行程建好後，刪掉這次匯入上傳、但網站上沒有任何地方用到的圖片（例如純圖片 PDF 的整頁投影片） |
 
-刻意沒有發布、下架、設精選、刪除行程的工具，這些一定要人在後台操作。修改已發布的行程會立刻出現在前台，MCP 的說明要求 AI 先跟使用者確認；刪除只能刪梯次、內容區塊、相簿關聯，以及沒有被使用的景點、地點與匯入圖片。內容規則寫在 `shared/mcp/tools.js`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
+上下架、刪除行程、批次調價、刪除圖片都是兩段式：第一次呼叫只回傳預覽，使用者同意後 AI 再帶 `confirmed: true` 才會執行。修改已上架的行程會立刻出現在前台，MCP 的說明要求 AI 先跟使用者確認。客人諮詢（姓名、電話）刻意不開放給 MCP。內容規則寫在 `shared/mcp/tools.js`，任何 AI 連上都會讀到，另外也提供 `import_trip_from_pdf` prompt。
 
 ## 安裝
 
@@ -75,7 +82,7 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 
 遠端版沒有 `ingest_pdf`、`upload_image`（讀不到使用者電腦上的檔案），其他工具都一樣。
 
-⚠️ `/mcp` 跟 `/admin` 一樣目前沒有驗證，知道網址的人都能建立草稿、上傳裁切圖片（不能發布或刪除行程）。
+⚠️ `/mcp` 跟 `/admin` 一樣目前沒有驗證，知道網址的人都能用所有工具，包含改價格、上下架與刪除行程。**正式對外前一定要補上驗證。**
 
 ## 之後：補上驗證
 
@@ -83,7 +90,7 @@ PDF 會被拆成「依閱讀順序排好的文字段落＋圖片」（頁首頁�
 
 - `/admin`、`/api/admin`、`/mcp` 一起保護。
 - 遠端版改用 OAuth 登入（claude.ai 的自訂連接器支援 OAuth），或在 Access 上設定讓連接器能通過。
-- 本機版改用 Service Token（`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`），Access 上只開放這些路徑：
+- 本機版改用 Service Token（`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`），Access 上開放 `/api/admin/*`（`/api/admin/contacts*` 除外，MCP 用不到客人資料）與 `GET /media/*`。只需要匯入功能的話，可以只開放這些路徑：
 
 - `GET /api/admin/destinations`、`/api/admin/spots`、`/api/admin/tags`
 - `GET /api/admin/imports/*`、`POST /api/admin/imports`、`POST /api/admin/imports/*/media`、`PUT /api/admin/imports/*/content`、`POST /api/admin/imports/*/cleanup`

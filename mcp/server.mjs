@@ -42,7 +42,7 @@ const tools = createSiteTools({
 const { api, loadImport, json, fail, abs } = tools
 
 const server = new McpServer(
-  { name: 'wuqiong-travel', version: '0.2.0' },
+  { name: 'wuqiong-travel', version: '0.3.0' },
   { instructions: tools.instructions }
 )
 tools.register(server)

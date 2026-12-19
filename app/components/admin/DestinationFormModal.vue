@@ -136,7 +136,7 @@ async function submit() {
           <AdminCoverPicker v-model="form.coverMediaId" :library="library" />
         </UFormField>
 
-        <UFormField label="排序" help="數字越小越前面">
+        <UFormField label="置頂順序" help="0＝不置頂。填 1、2、3… 會排在最前面（1 最前），頁尾的熱門目的地也照這個順序">
           <UInput v-model.number="form.rank" type="number" class="w-24" />
         </UFormField>
 

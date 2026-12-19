@@ -65,7 +65,26 @@ describe('shared/mcp/tools.js & schemas.js', () => {
       'delete_destination',
       'create_spot',
       'update_spot',
-      'delete_spot'
+      'delete_spot',
+      'set_trip_status',
+      'delete_trip',
+      'update_batches',
+      'reorder_blocks',
+      'list_tags',
+      'create_tag',
+      'update_tag',
+      'delete_tag',
+      'get_hero',
+      'update_hero',
+      'list_snippets',
+      'create_snippet',
+      'update_snippet',
+      'delete_snippet',
+      'add_block_from_snippet',
+      'list_media',
+      'view_media',
+      'update_media_links',
+      'delete_media'
     ]
     for (const name of expectedTools) {
       assert.ok(server.tools.has(name), `missing tool: ${name}`)

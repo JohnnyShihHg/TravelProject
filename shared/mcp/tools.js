@@ -2,7 +2,8 @@
 // （server/routes/mcp.ts，網頁版與手機版 AI 用）共用同一份，避免兩邊規則不一致。
 //
 // 這裡只是一層轉接：所有檢查（資料格式、id 是否存在、HTML 清洗、只能存草稿、防重複匯入）
-// 都在網站的 API 裡做。刻意「沒有」發布、修改既有行程的工具：AI 只能建草稿，發布一定要人在後台按。
+// 都在網站的 API 裡做。匯入一律存成草稿；上下架、刪除、批次調價要先回傳預覽，
+// 使用者同意後帶 confirmed: true 才會執行（見 tools-manage.js）。
 //
 // 刻意寫成純 JS、不 import 任何套件：zod 由呼叫端傳進來，兩邊各自用自己的 node_modules。
 
@@ -10,6 +11,7 @@ import { createInstructions } from './instructions.js'
 import { createSchemas } from './schemas.js'
 import { registerImportTools } from './tools-import.js'
 import { registerEditTools } from './tools-edit.js'
+import { registerManageTools } from './tools-manage.js'
 
 /**
  * @param {object} opts
@@ -115,6 +117,19 @@ export function createSiteTools({ z, request, siteUrl, local }) {
       pick,
       loadTrip,
       tripLinks,
+      json,
+      fail
+    })
+
+    registerManageTools(server, {
+      z,
+      schemas,
+      api,
+      send,
+      done,
+      loadTrip,
+      tripLinks,
+      imageContent,
       json,
       fail
     })

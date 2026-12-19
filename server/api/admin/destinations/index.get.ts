@@ -1,5 +1,6 @@
-import { eq, asc, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { getDB } from '../../../utils/db'
+import { destinationOrder } from '../../../utils/places'
 import { destinations, spots, tripDestinations, mediaDestinations, media } from '../../../database/schema'
 
 // 後台清單比公開 API 多帶「被誰用到」的數量，刪除前才知道會影響什麼
@@ -25,6 +26,6 @@ export default defineEventHandler(async (event) => {
     })
     .from(destinations)
     .leftJoin(media, eq(destinations.coverMediaId, media.id))
-    .orderBy(asc(destinations.rank), asc(destinations.name))
+    .orderBy(...destinationOrder)
     .all()
 })

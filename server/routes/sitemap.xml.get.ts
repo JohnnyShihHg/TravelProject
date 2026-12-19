@@ -3,7 +3,7 @@ import { listPublishedTrips } from '../utils/trips'
 import { listDestinations, listSpots } from '../utils/places'
 
 // 動態產生：後台發布行程或新增景點後，sitemap 自動包含，不需要人工維護。
-// 手寫而非用 @nuxtjs/sitemap：整份規則就是「已發布的行程 + 所有地點 + 所有景點 + 四個靜態頁」，
+// 手寫而非用 @nuxtjs/sitemap：整份規則就是「已發布的行程 + 所有地點 + 所有景點 + 五個固定頁面」，
 // 資料量是幾十筆的等級，一支路由講得比模組設定更清楚。
 interface SitemapEntry {
   path: string
@@ -31,6 +31,7 @@ export default defineEventHandler(async (event) => {
   const entries: SitemapEntry[] = [
     { path: '/', changefreq: 'weekly', priority: '1.0' },
     { path: '/trips', changefreq: 'daily', priority: '0.9' },
+    { path: '/destinations', changefreq: 'weekly', priority: '0.7' },
     { path: '/about', changefreq: 'monthly', priority: '0.5' },
     { path: '/contact', changefreq: 'monthly', priority: '0.5' },
     ...trips.map(t => ({
