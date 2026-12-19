@@ -346,9 +346,10 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     }
   }
 
-  const referencedSpotRefs = new Set<number | string>()
+  const tripSpotRefs: (number | string)[] = []
+  // 綁到某一天（day.spotIds 或景點小卡）的景點，前台才會在那天顯示卡片
+  const daySpotRefs = new Set<number | string>()
   let hasDailyItinerary = false
-  let hasAnyDaySpot = false
 
   const trip = input.trip
   if (!isObj(trip)) {
@@ -395,7 +396,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
       else {
         trip.spotIds.forEach((v, i) => {
           checkSpotRef(`trip.spotIds[${i}]`, v)
-          if (isPlaceRef(v)) referencedSpotRefs.add(v)
+          if (isPlaceRef(v)) tripSpotRefs.push(v)
         })
       }
     }
@@ -458,9 +459,8 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
                 } else {
                   item.spotIds.forEach((v, si) => {
                     checkSpotRef(`${ip}.spotIds[${si}]`, v)
-                    if (isPlaceRef(v)) referencedSpotRefs.add(v)
+                    if (isPlaceRef(v)) daySpotRefs.add(v)
                   })
-                  if (item.spotIds.length > 0) hasAnyDaySpot = true
                 }
               }
               if (item.meals !== undefined) {
@@ -474,7 +474,7 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
               if (!isPlaceRef(item.spotId)) err(`${ip}.spotId`, '必須是既有景點的 id，或 newSpots 的 ref')
               else {
                 checkSpotRef(`${ip}.spotId`, item.spotId)
-                referencedSpotRefs.add(item.spotId)
+                daySpotRefs.add(item.spotId)
               }
               if (item.imageMediaId !== undefined) {
                 if (!isPosInt(item.imageMediaId)) err(`${ip}.imageMediaId`, '必須是正整數')
@@ -507,13 +507,29 @@ export async function validateTripImport(db: DB, input: unknown): Promise<Valida
     }
   }
 
-  if (hasDailyItinerary && !hasAnyDaySpot && referencedSpotRefs.size === 0) {
+  if (hasDailyItinerary && daySpotRefs.size === 0 && tripSpotRefs.length === 0) {
     warn('trip.spotIds', '每日行程沒有綁定任何景點（day.spotIds 與 trip.spotIds 皆為空），請從 PDF 每日行程找出所有造訪景點填入對應那一天的 day.spotIds 並列入 trip.spotIds')
+  }
+  if (hasDailyItinerary && tripSpotRefs.length) {
+    // 同一個既有景點可能一邊用數字 id、一邊用 newSpots 的 ref，先換成同一種再比對
+    const normalize = (v: number | string) => isStr(v) ? plan.existingSpot.get(v) ?? v : v
+    const bound = new Set([...daySpotRefs].map(normalize))
+    const unbound = [...new Set(tripSpotRefs.map(normalize))].filter(v => !bound.has(v))
+    if (unbound.length) {
+      const ids = unbound.filter(isPosInt)
+      const rows = ids.length
+        ? await db.select({ id: spots.id, name: spots.name }).from(spots).where(inArray(spots.id, ids)).all()
+        : []
+      const nameOf = (v: number | string) => isPosInt(v)
+        ? rows.find(s => s.id === v)?.name ?? `#${v}`
+        : plan.newSpots.find(s => s.ref === v)?.name ?? v
+      warn('trip.spotIds', `${unbound.map(v => `「${nameOf(v)}」`).join('、')}只掛在整趟行程，沒有綁到任何一天，前台的每日行程不會顯示這些景點的卡片；請依 PDF 路線填入造訪當天的 day.spotIds`)
+    }
   }
   if (Array.isArray(input.newSpots)) {
     input.newSpots.forEach((s, i) => {
-      if (isObj(s) && isNonEmpty(s.ref) && !referencedSpotRefs.has(s.ref)) {
-        warn(`newSpots[${i}]`, `建立了景點「${String(s.name ?? s.ref)}」，但未填入任何一天的 day.spotIds 或 trip.spotIds，請補上行程關聯`)
+      if (isObj(s) && isNonEmpty(s.ref) && !daySpotRefs.has(s.ref) && !tripSpotRefs.includes(s.ref)) {
+        warn(`newSpots[${i}]`, `newSpots 裡的景點「${String(s.name ?? s.ref)}」沒有填入任何一天的 day.spotIds 或 trip.spotIds，請補上行程關聯`)
       }
     })
   }

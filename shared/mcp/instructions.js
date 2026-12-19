@@ -54,7 +54,7 @@ ${step1}
   - PDF 裡有這個景點的照片才填 coverMediaId（其餘照片放 mediaIds），沒有就不要填，也不要拿不相干的圖充數。
   - 已存在的景點若要補照片（且所在地點一致），也可以放進 newSpots 沿用，或匯入後用 update_spot 補完整介紹與照片。
 - 景點綁定方式：
-  - 每天的 day.spotIds 必填當天造訪的所有景點（依路線順序）；trip.spotIds 同步列入整趟行程的所有景點（系統也會自動合併每天的 day.spotIds）。
+  - 每天的 day.spotIds 必填當天造訪的所有景點（依路線順序）；trip.spotIds 同步列入整趟行程的所有景點（系統也會自動合併每天的 day.spotIds）。只填 trip.spotIds 不夠：沒綁到某一天的景點，前台不會出現卡片，dryRun 會列出來，請補到造訪當天。
   - 用 ref（自訂字串）在 trip.destinationIds、trip.spotIds、day.spotIds、newSpots[].destination 參照新建的地點與景點；既有的直接用數字 id。
   - 既然每天已經用 day.spotIds 自動呈現景點照片與完整介紹，**不需要再額外穿插 spotCard**（避免重複顯示）。
 - 匯入的行程一律是草稿，你無法發布，也不要告訴使用者「已上線」。地點與景點會直接建立並公開，請提醒使用者到後台確認介紹文字。

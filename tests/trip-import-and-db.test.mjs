@@ -296,6 +296,42 @@ describe('server/utils/trip-import.ts (B9)', () => {
       cleanup()
     }
   })
+
+  it('warns by name about spots attached to the trip but not to any day', async () => {
+    const { sqlite, cleanup } = openTempDb()
+    try {
+      sqlite.exec(LOCAL_SCHEMA_SQL)
+      const db = drizzle(sqlite, { schema })
+      sqlite.exec(`INSERT INTO spots (id, name, slug) VALUES (1, '既有甲', 'old-a'), (2, '既有乙', 'old-b')`)
+
+      const validate = (spotIds, items) => validateTripImport(db, {
+        newSpots: [
+          { ref: 'new-c', name: '新建丙', slug: 'new-c', description: '完整介紹' },
+          { ref: 'reuse-a', name: '既有甲', slug: 'old-a', description: '完整介紹' }
+        ],
+        trip: { title: '行程', summary: '摘要', days: 1, spotIds },
+        blocks: [{ type: 'daily_itinerary', items }]
+      })
+      const day = spotIds => ({ kind: 'day', day: 1, title: 'D1', html: '<p>概要</p>', ...(spotIds ? { spotIds } : {}) })
+      const unbound = res => res.warnings.filter(w => w.message.includes('沒有綁到任何一天'))
+
+      // 全部只掛在整趟行程
+      const none = unbound(await validate([1, 'new-c'], [day()]))
+      assert.equal(none.length, 1)
+      assert.equal(none[0].path, 'trip.spotIds')
+      assert.ok(none[0].message.includes('「既有甲」、「新建丙」'))
+
+      // 只漏一個時只點名那一個；景點小卡也算綁到那一天
+      const partial = unbound(await validate([1, 2, 'new-c'], [day(['new-c']), { kind: 'spotCard', spotId: 2 }]))
+      assert.equal(partial.length, 1)
+      assert.ok(partial[0].message.startsWith('「既有甲」只掛在'))
+
+      // 同一個景點一邊用 ref、一邊用數字 id，不能誤報
+      assert.equal(unbound(await validate([1], [day(['reuse-a', 'new-c'])])).length, 0)
+    } finally {
+      cleanup()
+    }
+  })
 })
 
 describe('server/utils/trip-import-jobs.ts (B8)', () => {
