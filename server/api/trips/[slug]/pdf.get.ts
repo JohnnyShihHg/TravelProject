@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { getCloudflareBindings } from '../../../utils/cloudflare'
 import { getDB } from '../../../utils/db'
+import { launchWhenAllowed } from '../../../utils/pdf-browser'
 import { trips } from '../../../database/schema'
 
 /**
@@ -40,7 +41,7 @@ export default defineEventHandler(async (event) => {
   // 型別套件只有 devDependency，執行期用動態 import 避免本機沒開 Browser Rendering 時
   // 連 import 都失敗（例如本機 dev 環境）。
   const { default: puppeteer } = await import('@cloudflare/puppeteer')
-  const browser = await puppeteer.launch(browserBinding)
+  const browser = await launchWhenAllowed(puppeteer, browserBinding)
   try {
     const page = await browser.newPage()
     await page.goto(tripUrl, { waitUntil: 'networkidle0' })
